@@ -731,9 +731,21 @@ class FeeInvoiceLine(UUIDMixin, BaseModel):
             "AND length(trim(item_name)) > 0",
             name="ck_fee_invoice_line_snapshot_nonblank",
         ),
+        db.CheckConstraint(
+            "(charge_id IS NOT NULL AND late_fee_id IS NULL) OR "
+            "(charge_id IS NULL AND late_fee_id IS NOT NULL)",
+            name="ck_fee_invoice_line_source",
+        ),
         db.Index(
             "uq_fee_invoice_line_active_charge",
             "charge_id",
+            unique=True,
+            postgresql_where=db.text("status = 'ACTIVE'"),
+            sqlite_where=db.text("status = 'ACTIVE'"),
+        ),
+        db.Index(
+            "uq_fee_invoice_line_active_late_fee",
+            "late_fee_id",
             unique=True,
             postgresql_where=db.text("status = 'ACTIVE'"),
             sqlite_where=db.text("status = 'ACTIVE'"),
@@ -754,7 +766,13 @@ class FeeInvoiceLine(UUIDMixin, BaseModel):
     charge_id = db.Column(
         db.UUID(as_uuid=True),
         db.ForeignKey("student_fee_charges.id", ondelete="RESTRICT"),
-        nullable=False,
+        nullable=True,
+        index=True,
+    )
+    late_fee_id = db.Column(
+        db.UUID(as_uuid=True),
+        db.ForeignKey("fee_late_fees.id", ondelete="RESTRICT"),
+        nullable=True,
         index=True,
     )
     fee_code = db.Column(db.String(40), nullable=False)
@@ -777,6 +795,7 @@ class FeeInvoiceLine(UUIDMixin, BaseModel):
         lazy="selectin",
     )
     charge = db.relationship("StudentFeeCharge", lazy="selectin")
+    late_fee = db.relationship("FeeLateFee", lazy="selectin")
 
 
 class FeePayment(UUIDMixin, BaseModel):
