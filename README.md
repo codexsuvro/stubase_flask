@@ -364,6 +364,10 @@ The following modules have been implemented as part of the current development r
 | Faculty Workload Tracking | Implemented |
 | Notifications and Announcements | Implemented |
 | Versioned Fee Structures | Implemented |
+| Immutable Fee Invoices and PDF Receipts | Implemented |
+| Scholarship Programs, Awards, and Concessions | Implemented |
+| Manual Invoice Payments and Receipt PDFs | Implemented |
+| Dues, Late Fees, and Due-Status Reports | Implemented |
 
 ### Curriculum and Syllabus Management
 
@@ -502,8 +506,8 @@ from the payment ledger. Each recorded payment creates an immutable receipt
 snapshot and a private PDF under the existing R2 bucket's
 `finance/receipts/` object-key prefix. Students can view their own payment
 history and download their receipts. Invoices with recorded payments cannot
-be voided. Razorpay, refunds/reversals, dues, and late fees remain separate
-future work.
+be voided. Razorpay and refunds/reversals remain separate future work. Dues
+and late fees are handled by the dedicated Dues & Late Fees module.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
@@ -512,6 +516,26 @@ future work.
 | GET | `/finance/payments` | Admin lists payments with filters |
 | GET | `/finance/payments/me` | Student lists their own payments |
 | GET | `/finance/payments/{payment_id}/receipt` | Admin or owning student downloads the private receipt PDF |
+
+### Finance: Dues and Late Fees
+
+This module enforces late-fee policies and provides due-status visibility across students, invoices, and departments. A policy defines the grace period, type (flat or percentage with cap), and applies to one department/year/semester scope; only one policy per scope may be active. When an invoice is past its due date plus grace, an administrator applies a late fee — the system computes the amount from the active policy, records an immutable late-fee ledger entry, and issues a separate `LTF-` prefixed invoice with its own PDF stored in Cloudflare R2 (served via a presigned URL). Late fees can be voided with an audit reason; voiding preserves the ledger and the PDF while marking the invoice void. A late fee cannot be applied to another late-fee invoice, and a late fee with payments cannot be voided. Students can view their own grand total due; administrators see per-student statements and an aggregated due summary split into open vs overdue buckets.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/finance/dues/late-fee-policies` | Admin creates a draft late-fee policy |
+| GET | `/finance/dues/late-fee-policies` | Admin lists policies with scope filters |
+| GET | `/finance/dues/late-fee-policies/{policy_id}` | Admin gets a policy |
+| PATCH | `/finance/dues/late-fee-policies/{policy_id}` | Admin updates a draft policy |
+| POST | `/finance/dues/late-fee-policies/{policy_id}/activate` | Admin activates a draft policy |
+| POST | `/finance/dues/late-fee-policies/{policy_id}/archive` | Admin archives a policy (idempotent) |
+| POST | `/finance/dues/invoices/{invoice_id}/late-fees` | Admin applies a late fee to an overdue invoice |
+| GET | `/finance/dues/invoices/{invoice_id}/late-fees` | Admin lists late fees for an invoice |
+| GET | `/finance/dues/late-fees` | Admin lists late fees with filters |
+| POST | `/finance/dues/late-fees/{late_fee_id}/void` | Admin voids a late fee with a reason |
+| GET | `/finance/dues/students/{student_id}` | Admin gets a student's full due statement |
+| GET | `/finance/dues/summary` | Admin gets aggregated due summary (open/overdue) |
+| GET | `/finance/dues/me` | Student gets their own due statement |
 
 ### Scholarships and Concessions
 
@@ -757,7 +781,8 @@ StuBase is actively under development. The following table reflects the current 
 | Scholarship applications, awards, and auditable concessions | Implemented |
 | Immutable invoice snapshots and private invoice PDFs | Implemented |
 | Manual payment recording and receipt PDFs | Implemented |
-| Dues, late fees, and financial reports | Pending |
+| Dues, late fees, and due-status reports | Implemented |
+| Financial reports and payment gateways | Pending |
 | Advanced analytics, at-risk insights, and ML prediction | Pending |
 | Docker, background jobs, health checks, and production infrastructure | Pending |
 | Automated test suite | Planned after feature development |
@@ -789,10 +814,10 @@ The project emphasizes practical software engineering principles:
 
 Remaining work is planned in these phases:
 
-1. Institutional operations: dues and late fees, then financial reports. Fee
-   structures, scholarships, concessions, invoices, manual payments, and
-   receipt PDFs are implemented. Payment gateways remain later work.
-   Notifications and announcements are implemented.
+1. Institutional operations: dues, late fees, and due-status reports are
+   implemented. Fee structures, scholarships, concessions, invoices, manual
+   payments, and receipt PDFs are implemented. Financial reports and payment
+   gateways remain later work. Notifications and announcements are implemented.
 2. Analytics: dashboard KPI extensions, exports, at-risk analysis, and dropout-risk prediction.
 3. Production infrastructure: Docker, Redis/Celery, health checks, caching, rate limiting, and environment configuration.
 4. Engineering quality and delivery: automated tests after feature development, CI/CD, observability, load testing, and deployment.
