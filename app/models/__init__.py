@@ -46,3 +46,4 @@ from app.scholarships.models import (
     ScholarshipApplicationDocument,
     ScholarshipAward,
 )
+from app.dues.models import LateFeePolicy, FeeLateFee
