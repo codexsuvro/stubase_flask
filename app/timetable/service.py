@@ -482,6 +482,13 @@ def _session_access(session, user_id):
 
 
 def create_class_session(data, user_id):
+    session_date = data["session_date"]
+    if session_date < date.today():
+        raise TimetableValidationError(
+            "Backdated class sessions are unavailable until historical "
+            "enrollment status can be verified."
+        )
+
     slot = db.session.get(TimetableSlot, data["timetable_slot_id"])
     if slot is None:
         raise NotFound("Timetable slot not found.")
@@ -490,7 +497,6 @@ def create_class_session(data, user_id):
             "A class session can be created only from an active timetable slot."
         )
 
-    session_date = data["session_date"]
     if not slot.effective_from <= session_date <= slot.effective_until:
         raise TimetableValidationError(
             "Session date must fall within the timetable slot's effective dates."
@@ -582,6 +588,11 @@ def mark_class_session_held(session_id, user_id):
     if session.status != "SCHEDULED":
         raise TimetableConflictError(
             "Only scheduled class sessions can be marked as held."
+        )
+    if session.session_date < date.today():
+        raise TimetableValidationError(
+            "A past class session cannot snapshot a reliable enrollment "
+            "roster without historical enrollment status."
         )
     if session.session_date > date.today():
         raise TimetableValidationError(

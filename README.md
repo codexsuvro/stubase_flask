@@ -563,6 +563,8 @@ date was set).
 It accepts optional `academic_year_id`, `semester_id`, and `department_id`
 filters. Without a period filter it uses the single unambiguous active
 semester; if the active period is ambiguous, callers must specify one.
+The frozen metric formulas and explicit exclusions are documented in
+[docs/analytics-kpi-definitions.md](docs/analytics-kpi-definitions.md).
 
 The response includes active enrollment and headcount, offering fill rate,
 waitlist backlog, class-meeting attendance, published-grade pass rate and
@@ -575,9 +577,10 @@ Attendance is now attached to a dated occurrence of a recurring timetable
 slot. Faculty or administrators create a session, mark it held to snapshot
 the then-enrolled students, record one attendance status per snapshot member,
 and finalize the complete register. Cancelled and unfinalized meetings do not
-enter attendance-rate denominators. Existing date-only attendance records
-remain readable and are not silently assigned to a class meeting; they are
-excluded from class-meeting KPIs.
+enter attendance-rate denominators. Backdated sessions are rejected because
+historical enrollment status cannot yet be verified. Existing date-only
+attendance records remain readable and are not silently assigned to a class
+meeting; they are excluded from class-meeting KPIs.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
