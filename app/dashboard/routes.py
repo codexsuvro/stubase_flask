@@ -1,8 +1,11 @@
 from flask.views import MethodView
-from flask_smorest import Blueprint
+from flask_smorest import Blueprint, abort
 from flask_jwt_extended import get_jwt_identity
 from app.auth.permissions import role_required
+from app.analytics.repository import KpiPeriodError
+from app.analytics.schemas import AcademicKpiQuerySchema
 from app.dashboard.schemas import (
+    AdminDashboardSchema,
     DashboardMetricsSchema,
     StudentDashboardSchema,
 )
@@ -22,14 +25,25 @@ class AdminDashboardResource(MethodView):
 
     @blp.doc(
         summary="Get administrator dashboard",
-        description="Returns global academic and institutional metrics.",
+        description=(
+            "Returns unfiltered institution-wide legacy metrics. Supplying "
+            "an academic_year_id, semester_id, or department_id also returns "
+            "period_academic_kpis using the deterministic KPI definitions."
+        ),
         security=[{"bearerAuth": []}],
     )
-    @blp.response(200, DashboardMetricsSchema)
+    @blp.arguments(AcademicKpiQuerySchema, location="query")
+    @blp.response(200, AdminDashboardSchema)
     @role_required("ADMIN")
-    def get(self):
-
-        return DashboardService.get_admin_dashboard()
+    def get(self, query):
+        try:
+            return DashboardService.get_admin_dashboard(
+                academic_year_id=query.get("academic_year_id"),
+                semester_id=query.get("semester_id"),
+                department_id=query.get("department_id"),
+            )
+        except KpiPeriodError as exc:
+            abort(422, message=str(exc))
 
 
 @blp.route("/faculty")

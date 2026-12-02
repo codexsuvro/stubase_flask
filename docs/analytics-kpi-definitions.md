@@ -33,14 +33,15 @@ denominator is zero; it does not substitute zero or infer missing events.
 | Attendance rate | (`PRESENT` + `LATE`) student-meetings divided by expected student-meetings, multiplied by 100. | `null` if no expected meetings |
 | On-time attendance rate | `PRESENT` student-meetings divided by expected student-meetings, multiplied by 100. | `null` if no expected meetings |
 | Published-grade pass rate | Published `PASS` grades divided by published `PASS` + `FAIL` grades, multiplied by 100. `INCOMPLETE` is excluded. | `null` if there are no conclusive grades |
-| Published-grade distribution | Count and percentage by non-null letter grade among published grades with a letter grade. `INCOMPLETE` remains a separate outcome, not a letter-grade bucket. | Empty distribution if no letter grades |
+| Published-grade distribution | Count and percentage by non-null letter grade among published `PASS` and `FAIL` grades. `INCOMPLETE` is excluded, not a letter-grade bucket. | Empty distribution if no letter grades |
 | Credit-weighted term GPA | Sum of (`grade_point` × course credits) divided by the sum of those credits across published `PASS` and `FAIL` course grades. Repeat attempts remain separate enrollment records. | `null` if included credits total zero |
 | Assignment on-time, late, and missing rates | For published assignments whose deadline has passed, use currently `ENROLLED` students in the offering as eligible assignment-submission pairs. Submitted rows are classified by `is_late`; missing is eligible pairs minus submissions. | Each rate is `null` if there are no eligible pairs |
 
-The current API implements the enrollment snapshot, offering, waitlist,
-class-meeting attendance, published-grade pass/GPA, and assignment measures.
-Enrollment intake trends and grade distribution are defined here but are not
-yet returned by the API.
+The API implements the enrollment snapshot and intake trend, offering,
+waitlist, class-meeting attendance, published-grade pass/GPA/distribution, and
+assignment measures. The intake series returns contiguous UTC calendar-month
+buckets between its first and last observed enrollment month; gaps are zero,
+and an empty population returns an empty list.
 
 ## Attendance data rules
 
@@ -83,6 +84,10 @@ yet returned by the API.
 
 - Preserve existing all-time institution totals as clearly labelled
   all-time measures; do not combine them with term-scoped KPIs.
+- The admin dashboard retains its existing institution-wide measures.
+  `legacy_metrics_scope` identifies their population and time basis.
+  Supplying an academic-year, semester, or department filter adds a separate
+  `period_academic_kpis` object; its `filters` identify the scope.
 - Official pass rates and GPA use published course grades, not raw assessment
   marks.
 - Rules-based at-risk indicators must show their evidence and remain staff
