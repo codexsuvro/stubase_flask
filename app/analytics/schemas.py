@@ -15,6 +15,17 @@ class SemesterKpiSchema(Schema):
     active_student_headcount = fields.Integer()
 
 
+class EnrollmentIntakeMonthSchema(Schema):
+    month = fields.String()
+    enrollment_count = fields.Integer()
+
+
+class PublishedGradeDistributionSchema(Schema):
+    letter_grade = fields.String()
+    grade_count = fields.Integer()
+    percentage = fields.Float()
+
+
 class AcademicKpiFiltersSchema(Schema):
     academic_year_id = fields.UUID(allow_none=True)
     academic_year_name = fields.String(allow_none=True)
@@ -72,5 +83,11 @@ class AcademicKpiResponseSchema(Schema):
     metrics = fields.Nested(AcademicKpiMetricsSchema)
     current_enrollments_by_semester = fields.List(
         fields.Nested(SemesterKpiSchema)
+    )
+    enrollment_intake_by_month = fields.List(
+        fields.Nested(EnrollmentIntakeMonthSchema)
+    )
+    published_grade_distribution = fields.List(
+        fields.Nested(PublishedGradeDistributionSchema)
     )
     methodology = fields.List(fields.String())

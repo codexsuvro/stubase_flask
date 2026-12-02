@@ -24,8 +24,9 @@ class AcademicKpiOverviewResource(MethodView):
         summary="Get academic KPI overview",
         description=(
             "Returns period-scoped enrollment, class-meeting attendance, "
-            "published-grade, and assignment KPIs. Defaults to the "
-            "unambiguous active semester."
+            "published-grade, and assignment KPIs, including monthly "
+            "enrollment intake and published letter-grade distribution. "
+            "Defaults to the unambiguous active semester."
         ),
         security=[{"bearerAuth": []}],
     )

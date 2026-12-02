@@ -566,12 +566,20 @@ semester; if the active period is ambiguous, callers must specify one.
 The frozen metric formulas and explicit exclusions are documented in
 [docs/analytics-kpi-definitions.md](docs/analytics-kpi-definitions.md).
 
-The response includes active enrollment and headcount, offering fill rate,
-waitlist backlog, class-meeting attendance, published-grade pass rate and
+The response includes active enrollment and headcount, enrollment intake by
+UTC creation month, offering fill rate, waitlist backlog, class-meeting
+attendance, published-grade pass rate and letter-grade distribution,
 credit-weighted term GPA, plus assignment submission rates. Each rate has its
 numerator or denominator in the response. A percentage is `null` when its
 denominator is zero. Current enrollment status is used; historical enrollment
 lifecycle snapshots are not yet available.
+
+The admin dashboard keeps its institution-wide legacy metrics and labels
+their population and time basis in `legacy_metrics_scope`. Pass
+`academic_year_id`, `semester_id`, or `department_id` to
+`GET /dashboard/admin` to include a separate `period_academic_kpis` object.
+Its `filters` state the period and department used; existing dashboard fields
+are not reinterpreted as term-scoped KPIs.
 
 Attendance is now attached to a dated occurrence of a recurring timetable
 slot. Faculty or administrators create a session, mark it held to snapshot
@@ -840,11 +848,11 @@ StuBase is actively under development. The following table reflects the current 
 | Financial reports | Implemented |
 | Payment gateway integration | Later; sandbox only |
 | Period-scoped academic KPIs and class-meeting attendance | Implemented |
-| Enrollment trends, grade distribution, and dashboard KPI integration | Pending |
+| Enrollment trends, grade distribution, and admin dashboard KPI integration | Implemented |
 | Assessment participation states and enrollment lifecycle history | Pending |
 | At-risk insights and ML prediction | Pending; requires validated historical outcomes |
 | Docker, background jobs, health checks, and production infrastructure | Pending |
-| Automated pytest suite and reusable fixtures | Planned alongside new module work |
+| Automated pytest suite and reusable fixtures | Deferred until feature development is complete |
 | CI/CD, observability, load testing, and deployment | Pending |
 
 *Implementation status reflects ongoing development and does not indicate complete production readiness.*
@@ -874,22 +882,24 @@ The project emphasizes practical software engineering principles:
 Remaining work is planned in these phases:
 
 1. **Analytics data readiness:** Keep published course grades as the source for
-   official pass-rate and GPA metrics. Populate dated class sessions from
-   timetable and academic-calendar data, add explicit assessment participation
-   states, and add enrollment lifecycle history before reporting missed
-   assessments, retention, or dropout outcomes.
-2. **Analytics and reporting:** Extend the period-scoped KPI API with enrollment
-   trends and grade distributions, integrate agreed KPIs into role-based
-   dashboards, and add Excel/PDF exports. Then add explainable rules-based
-   at-risk indicators. Consider dropout-risk ML only after validated historical
-   outcomes exist; any optional LLM explainer must receive sanitized aggregates
-   and must not calculate KPI values.
+   official pass-rate and GPA metrics; that contract is frozen. Continue
+   populating dated class sessions from timetable data, and add explicit
+   assessment participation states and enrollment lifecycle history before
+   reporting missed assessments, retention, or dropout outcomes.
+2. **Analytics and reporting:** The deterministic KPI API now includes
+   enrollment trends, grade distributions, and optional term-scoped metrics on
+   the admin dashboard. Next, add Excel/PDF exports, then explainable
+   rules-based at-risk indicators. Consider dropout-risk ML only after
+   validated historical outcomes exist; any optional LLM explainer must
+   receive sanitized aggregates and must not calculate KPI values.
 3. **Production readiness:** Docker Compose, health/readiness endpoints,
    Redis/Celery, caching, rate limiting, structured logging/request IDs, Sentry,
    and Prometheus. Reuse the existing Cloudflare R2 integration for file storage.
-4. **Quality and delivery:** Build pytest coverage and reusable fixtures
-   alongside new module work, then improve coverage, add Ruff/Black/mypy and
-   pre-commit, CI, load testing, deployment, and final documentation.
+4. **Quality and delivery:** Defer persistent pytest files and reusable fixtures
+   until feature development is complete; use manual API validation in the
+   meantime. Then build regression coverage, improve coverage, add
+   Ruff/Black/mypy and pre-commit, CI, load testing, deployment, and final
+   documentation.
 
 ---
 

@@ -130,6 +130,45 @@ def get_academic_kpis(
         {row.student_id for row in active_enrollments}
     )
 
+    enrollment_intake_by_month = []
+    if offering_ids:
+        month_expression = func.date_trunc(
+            "month",
+            Enrollment.created_at,
+            "UTC",
+        )
+        intake_rows = db.session.execute(
+            select(
+                month_expression.label("month_start"),
+                func.count(Enrollment.id).label("enrollment_count"),
+            )
+            .where(Enrollment.offering_id.in_(offering_ids))
+            .group_by(month_expression)
+            .order_by(month_expression)
+        ).all()
+        monthly_counts = {
+            (row.month_start.year, row.month_start.month): row.enrollment_count
+            for row in intake_rows
+        }
+        if monthly_counts:
+            year, month = min(monthly_counts)
+            last_month = max(monthly_counts)
+            while (year, month) <= last_month:
+                enrollment_intake_by_month.append(
+                    {
+                        "month": f"{year:04d}-{month:02d}",
+                        "enrollment_count": monthly_counts.get(
+                            (year, month),
+                            0,
+                        ),
+                    }
+                )
+                if month == 12:
+                    year += 1
+                    month = 1
+                else:
+                    month += 1
+
     semester_enrollment_counts = {
         item.id: {"enrollments": 0, "students": set()}
         for item in semesters
@@ -217,6 +256,7 @@ def get_academic_kpis(
             db.session.execute(
                 select(
                     CourseGrade.result_status,
+                    CourseGrade.letter_grade,
                     CourseGrade.grade_point,
                     Course.credits,
                 )
@@ -232,6 +272,24 @@ def get_academic_kpis(
                 )
             ).all()
         )
+    letter_grade_counts = {}
+    for row in published_grades:
+        if (
+            row.result_status in {"PASS", "FAIL"}
+            and row.letter_grade is not None
+        ):
+            letter_grade_counts[row.letter_grade] = (
+                letter_grade_counts.get(row.letter_grade, 0) + 1
+            )
+    letter_grade_total = sum(letter_grade_counts.values())
+    published_grade_distribution = [
+        {
+            "letter_grade": letter_grade,
+            "grade_count": grade_count,
+            "percentage": round(grade_count / letter_grade_total * 100, 2),
+        }
+        for letter_grade, grade_count in sorted(letter_grade_counts.items())
+    ]
     pass_count = sum(row.result_status == "PASS" for row in published_grades)
     fail_count = sum(row.result_status == "FAIL" for row in published_grades)
     incomplete_count = sum(
@@ -451,11 +509,15 @@ def get_academic_kpis(
             }
             for item in semesters
         ],
+        "enrollment_intake_by_month": enrollment_intake_by_month,
+        "published_grade_distribution": published_grade_distribution,
         "methodology": [
             "Enrollment and assignment denominators use records currently marked ENROLLED; historical enrollment lifecycle is not yet available.",
+            "Enrollment intake counts all enrollment records by UTC creation month for offerings in scope; it is gross intake, not historical active enrollment.",
             "Attendance uses held class sessions with finalized registers and the enrollment snapshot captured when the session was marked held.",
             "Legacy date-only attendance is retained but excluded from class-meeting attendance rates.",
             "Course outcomes use published grades only; INCOMPLETE is reported separately and excluded from pass-rate and GPA denominators.",
+            "Grade distribution includes published PASS and FAIL grades with a non-null letter grade; INCOMPLETE grades are excluded from letter-grade buckets.",
             "Term GPA is credit-weighted across published PASS and FAIL grades; repeat attempts are counted as separate enrollments.",
             "Assignment denominators include current enrolled students for published assignments whose deadlines have passed; missing means no submission record.",
         ],
