@@ -537,6 +537,24 @@ This module enforces late-fee policies and provides due-status visibility across
 | GET | `/finance/dues/summary` | Admin gets aggregated due summary (open/overdue) |
 | GET | `/finance/dues/me` | Student gets their own due statement |
 
+### Finance: Reports
+
+These read-only reports are restricted to administrators. They default to the
+active academic year (or include all years if none is active) and INR; callers
+can filter by academic year, semester, department, and currency. Date ranges
+are inclusive: invoice metrics use issue dates, while late-fee and scholarship
+metrics use their applied/awarded dates. Outstanding balances use the invoice
+payment ledger, and aging uses each invoice due date (or issue date when no due
+date was set).
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/finance/reports/summary` | Invoice, collection, overdue, late-fee, scholarship, and concession KPIs |
+| GET | `/finance/reports/trends` | Monthly invoice-cohort balances, late-fee charges, and scholarship commitments; includes CSV text |
+| GET | `/finance/reports/outstanding-breakdown` | Paginated per-student outstanding balances with optional minimum overdue days |
+| GET | `/finance/reports/collection-efficiency` | Outstanding invoice aging buckets as of a reference date |
+| GET | `/finance/reports/scholarship-utilization` | Active award commitments and applied amounts versus program budgets |
+
 ### Scholarships and Concessions
 
 Administrators create and publish scholarship programs for an academic year,

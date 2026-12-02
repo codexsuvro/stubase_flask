@@ -6,6 +6,7 @@ from flask_smorest import Blueprint, abort
 from app.auth.permissions import role_required
 from app.auth.repository import get_user_by_id
 from app.finance import service
+from app.finance.reports import service as report_service
 from app.finance.schemas import (
     FeeStructureCreateSchema,
     FeeStructurePaginatedResponseSchema,
@@ -32,6 +33,18 @@ from app.finance.schemas import (
     FeePaymentResponseSchema,
     MyFeePaymentQuerySchema,
 )
+from app.finance.reports.schemas import (
+    SummaryQueryParamsSchema,
+    TrendsQueryParamsSchema,
+    OutstandingBreakdownQueryParamsSchema,
+    CollectionEfficiencyQueryParamsSchema,
+    ScholarshipUtilizationQueryParamsSchema,
+    SummaryResponseSchema,
+    TrendsResponseSchema,
+    OutstandingBreakdownResponseSchema,
+    CollectionEfficiencyResponseSchema,
+    ScholarshipUtilizationResponseSchema,
+)
 from app.finance.service import FinanceModuleError
 
 
@@ -39,7 +52,7 @@ blp = Blueprint(
     "Finance",
     __name__,
     url_prefix="/finance",
-    description="Fee structure management.",
+    description="Fee structures, charges, invoices, payments, and financial reports.",
 )
 
 
@@ -472,3 +485,154 @@ class FeePaymentReceiptResource(MethodView):
         response = redirect(url, code=302)
         response.headers["Cache-Control"] = "no-store"
         return response
+
+
+# ============================================================================
+# Financial Reports (ADMIN-only)
+# ============================================================================
+
+
+@blp.route("/reports/summary")
+class FinanceReportSummaryResource(MethodView):
+    @blp.doc(
+        summary="Financial summary KPIs",
+        description=(
+            "Aggregate snapshot for the active academic year by default; includes all years if none is active."
+        ),
+        security=[{"bearerAuth": []}],
+    )
+    @blp.arguments(SummaryQueryParamsSchema, location="query")
+    @blp.response(200, SummaryResponseSchema)
+    @role_required("ADMIN")
+    def get(self, query):
+        return _run(
+            report_service.get_summary,
+            academic_year_id=query.get("academic_year_id"),
+            semester_id=query.get("semester_id"),
+            department_id=query.get("department_id"),
+            currency_code=query["currency_code"],
+            from_date=query.get("from_date"),
+            to_date=query.get("to_date"),
+            reference_date=query.get("reference_date"),
+        )
+
+
+@blp.route("/reports/trends")
+class FinanceReportTrendsResource(MethodView):
+    @blp.doc(
+        summary="Monthly financial trends",
+        description=(
+            "Monthly invoice-cohort balances, late-fee charges, and scholarship commitments."
+        ),
+        security=[{"bearerAuth": []}],
+    )
+    @blp.arguments(TrendsQueryParamsSchema, location="query")
+    @blp.response(200, TrendsResponseSchema)
+    @role_required("ADMIN")
+    def get(self, query):
+        series = _run(
+            report_service.get_trends,
+            academic_year_id=query.get("academic_year_id"),
+            semester_id=query.get("semester_id"),
+            department_id=query.get("department_id"),
+            currency_code=query["currency_code"],
+            from_date=query.get("from_date"),
+            to_date=query.get("to_date"),
+        )
+        lines = [
+            "month,currency_code,invoices_issued,invoice_total_gross,"
+            "invoice_total_paid,invoice_outstanding,late_fees_charged,"
+            "scholarship_committed"
+        ]
+        for row in series or []:
+            scholarship_committed = row["scholarship_committed"]
+            scholarship_value = (
+                f"{scholarship_committed:.2f}"
+                if scholarship_committed is not None
+                else ""
+            )
+            lines.append(
+                f"{row['month']},{query['currency_code']},"
+                f"{row['invoices_issued']},"
+                f"{row['invoice_total_gross']:.2f},"
+                f"{row['invoice_total_paid']:.2f},"
+                f"{row['invoice_outstanding']:.2f},"
+                f"{row['late_fees_charged']:.2f},"
+                f"{scholarship_value}",
+            )
+        csv_blob = "\n".join(lines)
+        return {
+            "currency_code": query["currency_code"],
+            "series": series,
+            "csv_blob": csv_blob,
+        }
+
+
+@blp.route("/reports/outstanding-breakdown")
+class FinanceReportOutstandingBreakdownResource(MethodView):
+    @blp.doc(
+        summary="Outstanding student debts",
+        description=(
+            "Paginated per-student ledger showing who owes what, sorted by highest balance first."
+        ),
+        security=[{"bearerAuth": []}],
+    )
+    @blp.arguments(OutstandingBreakdownQueryParamsSchema, location="query")
+    @blp.response(200, OutstandingBreakdownResponseSchema)
+    @role_required("ADMIN")
+    def get(self, query):
+        return _run(
+            report_service.get_outstanding_breakdown,
+            page=query.get("page", 1),
+            per_page=query.get("per_page", 20),
+            academic_year_id=query.get("academic_year_id"),
+            semester_id=query.get("semester_id"),
+            department_id=query.get("department_id"),
+            currency_code=query["currency_code"],
+            min_overdue_days=query["min_overdue_days"],
+        )
+
+
+@blp.route("/reports/collection-efficiency")
+class FinanceReportCollectionEfficiencyResource(MethodView):
+    @blp.doc(
+        summary="Collection-efficiency aging buckets",
+        description=(
+            "Accounts-receivable aging segmented into current / 1-30 / 31-60 / 61-90 / 90+ day buckets."
+        ),
+        security=[{"bearerAuth": []}],
+    )
+    @blp.arguments(CollectionEfficiencyQueryParamsSchema, location="query")
+    @blp.response(200, CollectionEfficiencyResponseSchema)
+    @role_required("ADMIN")
+    def get(self, query):
+        return _run(
+            report_service.get_collection_efficiency,
+            academic_year_id=query.get("academic_year_id"),
+            semester_id=query.get("semester_id"),
+            department_id=query.get("department_id"),
+            currency_code=query["currency_code"],
+            reference_date=query.get("reference_date"),
+        )
+
+
+@blp.route("/reports/scholarship-utilization")
+class FinanceReportScholarshipUtilizationResource(MethodView):
+    @blp.doc(
+        summary="Scholarship-program budget utilization",
+        description=(
+            "Per-program approved budget, award commitments, and applied adjustments."
+        ),
+        security=[{"bearerAuth": []}],
+    )
+    @blp.arguments(ScholarshipUtilizationQueryParamsSchema, location="query")
+    @blp.response(200, ScholarshipUtilizationResponseSchema)
+    @role_required("ADMIN")
+    def get(self, query):
+        return _run(
+            report_service.get_scholarship_utilization,
+            academic_year_id=query.get("academic_year_id"),
+            semester_id=query.get("semester_id"),
+            department_id=query.get("department_id"),
+            currency_code=query["currency_code"],
+        )
