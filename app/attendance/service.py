@@ -8,10 +8,12 @@ from app.models.faculty import Faculty
 from app.models.enrollment import Enrollment
 from app.models.attendance import Attendance
 from app.models.attendance_audit import AttendanceAudit
+from app.timetable.models import ClassSession, ClassSessionEnrollment
 from app.attendance.repository import (
     create_attendance as save_attendance,
     get_attendance_by_id,
     get_attendance_by_enrollment_and_date,
+    get_attendance_by_enrollment_and_session,
     get_attendance_counts,
     list_attendance_by_enrollment,
     list_attendance_audits,
@@ -34,6 +36,18 @@ class AttendanceNotFoundError(Exception):
 
 
 class AttendancePermissionError(Exception):
+    pass
+
+
+class ClassSessionNotFoundError(Exception):
+    pass
+
+
+class AttendanceSessionConflictError(Exception):
+    pass
+
+
+class AttendanceSessionValidationError(Exception):
     pass
 
 
@@ -72,7 +86,12 @@ def ensure_enrollment_access(enrollment, user_id):
             "Faculty profile was not found for this account."
         )
 
-    if enrollment.course.faculty_id != faculty.id:
+    assigned_faculty_id = (
+        enrollment.offering.faculty_id
+        if enrollment.offering is not None
+        else enrollment.course.faculty_id
+    )
+    if assigned_faculty_id != faculty.id:
         raise AttendancePermissionError(
             "You can only access attendance for your assigned courses."
         )
@@ -210,6 +229,7 @@ def ensure_attendance_access(attendance, user_id):
 def create_attendance(data, user_id):
     enrollment_id = data["enrollment_id"]
     attendance_date = data.get("attendance_date") or date.today()
+    class_session_id = data.get("class_session_id")
     status = data["status"]
     remarks = data.get("remarks")
 
@@ -226,19 +246,63 @@ def create_attendance(data, user_id):
 
     ensure_enrollment_access(enrollment, user_id)
 
-    existing = get_attendance_by_enrollment_and_date(
-        enrollment_id,
-        attendance_date,
-    )
+    if class_session_id is not None:
+        class_session = db.session.scalar(
+            select(ClassSession)
+            .where(ClassSession.id == class_session_id)
+            .with_for_update()
+        )
+        if class_session is None:
+            raise ClassSessionNotFoundError("Class session not found.")
+        if class_session.status != "HELD":
+            raise AttendanceSessionConflictError(
+                "Attendance can be recorded only for a held class session."
+            )
+        if class_session.attendance_finalized:
+            raise AttendanceSessionConflictError(
+                "Attendance for this class session is already finalized."
+            )
+        if enrollment.offering_id != class_session.offering_id:
+            raise AttendanceSessionValidationError(
+                "The enrollment does not belong to this class session's offering."
+            )
+        snapshot = db.session.scalar(
+            select(ClassSessionEnrollment).where(
+                ClassSessionEnrollment.class_session_id == class_session.id,
+                ClassSessionEnrollment.enrollment_id == enrollment.id,
+            )
+        )
+        if snapshot is None:
+            raise AttendanceSessionValidationError(
+                "The enrollment was not in the class session's attendance roster."
+            )
+        if (
+            data.get("attendance_date") is not None
+            and data["attendance_date"] != class_session.session_date
+        ):
+            raise AttendanceSessionValidationError(
+                "Attendance date must match the class session date."
+            )
+        attendance_date = class_session.session_date
+        existing = get_attendance_by_enrollment_and_session(
+            enrollment_id,
+            class_session.id,
+        )
+    else:
+        existing = get_attendance_by_enrollment_and_date(
+            enrollment_id,
+            attendance_date,
+        )
 
     if existing is not None:
         raise DuplicateAttendanceError(
-            "Attendance has already been recorded for this "
-            "enrollment on the specified date."
+            "Attendance has already been recorded for this enrollment "
+            "and class session or date."
         )
 
     attendance = Attendance(
         enrollment_id=enrollment_id,
+        class_session_id=class_session_id,
         attendance_date=attendance_date,
         status=status,
         remarks=remarks,
@@ -250,15 +314,22 @@ def create_attendance(data, user_id):
     except IntegrityError as exc:
         db.session.rollback()
 
-        existing = get_attendance_by_enrollment_and_date(
-            enrollment_id,
-            attendance_date,
+        existing = (
+            get_attendance_by_enrollment_and_session(
+                enrollment_id,
+                class_session_id,
+            )
+            if class_session_id is not None
+            else get_attendance_by_enrollment_and_date(
+                enrollment_id,
+                attendance_date,
+            )
         )
 
         if existing is not None:
             raise DuplicateAttendanceError(
-                "Attendance has already been recorded for this "
-                "enrollment on the specified date."
+                "Attendance has already been recorded for this enrollment "
+                "and class session or date."
             ) from exc
 
         raise

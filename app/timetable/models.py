@@ -180,8 +180,142 @@ class TimetableSlot(UUIDMixin, BaseModel):
         lazy="selectin",
     )
 
+    class_sessions = db.relationship(
+        "ClassSession",
+        back_populates="timetable_slot",
+        lazy="selectin",
+    )
+
     def __repr__(self):
         return (
             f"<TimetableSlot {self.offering_id} "
             f"day={self.day_of_week}>"
         )
+
+
+class ClassSession(UUIDMixin, BaseModel):
+    __tablename__ = "class_sessions"
+
+    __table_args__ = (
+        db.CheckConstraint(
+            "start_time < end_time",
+            name="ck_class_session_time_range",
+        ),
+        db.CheckConstraint(
+            "status IN ('SCHEDULED', 'HELD', 'CANCELLED')",
+            name="ck_class_session_status",
+        ),
+        db.CheckConstraint(
+            "(status = 'HELD' AND held_at IS NOT NULL) OR "
+            "(status != 'HELD' AND held_at IS NULL)",
+            name="ck_class_session_held_state",
+        ),
+        db.CheckConstraint(
+            "(attendance_finalized = TRUE AND finalized_at IS NOT NULL) OR "
+            "(attendance_finalized = FALSE AND finalized_at IS NULL)",
+            name="ck_class_session_finalized_state",
+        ),
+        db.UniqueConstraint(
+            "timetable_slot_id",
+            "session_date",
+            name="uq_class_session_slot_date",
+        ),
+        db.Index(
+            "ix_class_session_offering_date_status",
+            "offering_id",
+            "session_date",
+            "status",
+        ),
+    )
+
+    timetable_slot_id = db.Column(
+        db.UUID(as_uuid=True),
+        db.ForeignKey("timetable_slots.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    offering_id = db.Column(
+        db.UUID(as_uuid=True),
+        db.ForeignKey("course_offerings.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    session_date = db.Column(db.Date, nullable=False)
+    start_time = db.Column(db.Time, nullable=False)
+    end_time = db.Column(db.Time, nullable=False)
+    session_type = db.Column(
+        db.String(30),
+        nullable=False,
+        default="LECTURE",
+        server_default="LECTURE",
+    )
+    status = db.Column(
+        db.String(20),
+        nullable=False,
+        default="SCHEDULED",
+        server_default="SCHEDULED",
+    )
+    attendance_finalized = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=False,
+        server_default=db.false(),
+    )
+    created_by = db.Column(
+        db.UUID(as_uuid=True),
+        db.ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    held_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    finalized_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    timetable_slot = db.relationship(
+        "TimetableSlot",
+        back_populates="class_sessions",
+        lazy="selectin",
+    )
+    offering = db.relationship("CourseOffering", lazy="selectin")
+    creator = db.relationship("User", lazy="selectin")
+    enrollment_snapshots = db.relationship(
+        "ClassSessionEnrollment",
+        back_populates="class_session",
+        lazy="selectin",
+        cascade="all, delete-orphan",
+    )
+    attendance_records = db.relationship(
+        "Attendance",
+        back_populates="class_session",
+        lazy="selectin",
+    )
+
+
+class ClassSessionEnrollment(UUIDMixin, BaseModel):
+    __tablename__ = "class_session_enrollments"
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "class_session_id",
+            "enrollment_id",
+            name="uq_class_session_enrollment",
+        ),
+        db.Index(
+            "ix_class_session_enrollment_enrollment",
+            "enrollment_id",
+        ),
+    )
+
+    class_session_id = db.Column(
+        db.UUID(as_uuid=True),
+        db.ForeignKey("class_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    enrollment_id = db.Column(
+        db.UUID(as_uuid=True),
+        db.ForeignKey("enrollments.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    class_session = db.relationship(
+        "ClassSession",
+        back_populates="enrollment_snapshots",
+        lazy="selectin",
+    )
+    enrollment = db.relationship("Enrollment", lazy="selectin")
