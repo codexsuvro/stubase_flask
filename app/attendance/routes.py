@@ -20,6 +20,9 @@ from app.attendance.service import (
     DuplicateAttendanceError,
     AttendanceNotFoundError,
     AttendancePermissionError,
+    ClassSessionNotFoundError,
+    AttendanceSessionConflictError,
+    AttendanceSessionValidationError,
     update_attendance,
     get_attendance_history,
     get_attendance_shortage,
@@ -70,6 +73,12 @@ class AttendanceCollectionResource(MethodView):
             abort(409, message=str(exc))
         except AttendancePermissionError as exc:
             abort(403, message=str(exc))
+        except ClassSessionNotFoundError as exc:
+            abort(404, message=str(exc))
+        except AttendanceSessionConflictError as exc:
+            abort(409, message=str(exc))
+        except AttendanceSessionValidationError as exc:
+            abort(422, message=str(exc))
 
 
     @blp.doc(

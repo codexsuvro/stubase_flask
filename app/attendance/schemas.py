@@ -15,6 +15,16 @@ class AttendanceCreateSchema(Schema):
         metadata={"example": "2026-11-02"},
     )
 
+    class_session_id = fields.UUID(
+        required=False,
+        metadata={
+            "description": (
+                "UUID of a held class session. If provided, attendance_date "
+                "must match the session date."
+            )
+        },
+    )
+
     status = fields.String(
         required=True,
         validate=validate.OneOf(
@@ -33,6 +43,7 @@ class AttendanceCreateSchema(Schema):
 class AttendanceResponseSchema(Schema):
     id = fields.UUID(dump_only=True)
     enrollment_id = fields.UUID(dump_only=True)
+    class_session_id = fields.UUID(allow_none=True, dump_only=True)
     attendance_date = fields.Date(dump_only=True)
     status = fields.String(dump_only=True)
     remarks = fields.String(allow_none=True, dump_only=True)

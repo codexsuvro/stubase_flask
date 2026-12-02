@@ -24,6 +24,7 @@ SESSION_TYPES = [
 ]
 
 SLOT_STATUSES = ["ACTIVE", "CANCELLED"]
+CLASS_SESSION_STATUSES = ["SCHEDULED", "HELD", "CANCELLED"]
 
 
 class ClassroomCreateSchema(Schema):
@@ -267,3 +268,41 @@ class TimetableSlotResponseSchema(Schema):
             f"{obj.classroom.building} - "
             f"{obj.classroom.room_number}"
         )
+
+
+class ClassSessionCreateSchema(Schema):
+    timetable_slot_id = fields.UUID(required=True)
+    session_date = fields.Date(required=True)
+
+
+class ClassSessionQuerySchema(Schema):
+    offering_id = fields.UUID()
+    start_date = fields.Date()
+    end_date = fields.Date()
+    status = fields.String(validate=validate.OneOf(CLASS_SESSION_STATUSES))
+
+    @validates_schema
+    def validate_date_range(self, data, **kwargs):
+        start_date = data.get("start_date")
+        end_date = data.get("end_date")
+        if start_date and end_date and start_date > end_date:
+            raise ValidationError({
+                "end_date": ["Must be on or after start_date."]
+            })
+
+
+class ClassSessionResponseSchema(Schema):
+    id = fields.UUID(dump_only=True)
+    timetable_slot_id = fields.UUID(dump_only=True)
+    offering_id = fields.UUID(dump_only=True)
+    session_date = fields.Date(dump_only=True)
+    start_time = fields.Time(dump_only=True)
+    end_time = fields.Time(dump_only=True)
+    session_type = fields.String(dump_only=True)
+    status = fields.String(dump_only=True)
+    attendance_finalized = fields.Boolean(dump_only=True)
+    created_by = fields.UUID(dump_only=True)
+    held_at = fields.DateTime(allow_none=True, dump_only=True)
+    finalized_at = fields.DateTime(allow_none=True, dump_only=True)
+    created_at = fields.DateTime(dump_only=True)
+    updated_at = fields.DateTime(dump_only=True)

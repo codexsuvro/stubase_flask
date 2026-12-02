@@ -17,8 +17,20 @@ def get_attendance_by_enrollment_and_date(
     statement = select(Attendance).where(
         Attendance.enrollment_id == enrollment_id,
         Attendance.attendance_date == attendance_date,
+        Attendance.class_session_id.is_(None),
     )
 
+    return db.session.scalar(statement)
+
+
+def get_attendance_by_enrollment_and_session(
+    enrollment_id,
+    class_session_id,
+):
+    statement = select(Attendance).where(
+        Attendance.enrollment_id == enrollment_id,
+        Attendance.class_session_id == class_session_id,
+    )
     return db.session.scalar(statement)
 
 

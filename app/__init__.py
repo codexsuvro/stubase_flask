@@ -78,6 +78,7 @@ def create_app():
     from app.finance.routes import blp as finance_blueprint
     from app.scholarships.routes import blp as scholarships_blueprint
     from app.dues.routes import blp as dues_blueprint
+    from app.analytics.routes import blp as analytics_blueprint
     
     api.register_blueprint(auth_blueprint)
     api.register_blueprint(users_blueprint)
@@ -102,6 +103,7 @@ def create_app():
     api.register_blueprint(finance_blueprint)
     api.register_blueprint(scholarships_blueprint)
     api.register_blueprint(dues_blueprint)
+    api.register_blueprint(analytics_blueprint)
     
     app.cli.add_command(seed)
 

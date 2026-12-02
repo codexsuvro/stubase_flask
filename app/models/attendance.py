@@ -6,13 +6,31 @@ from app.models.base import BaseModel, UUIDMixin
 class Attendance(UUIDMixin, BaseModel):
 
     __tablename__ = "attendances"
-    
+
     __table_args__ = (
-        db.UniqueConstraint(
+        db.Index(
+            "uq_attendance_enrollment_legacy_date",
             "enrollment_id",
             "attendance_date",
-            name="uq_attendance_enrollment_date",
+            unique=True,
+            postgresql_where=db.text("class_session_id IS NULL"),
+            sqlite_where=db.text("class_session_id IS NULL"),
         ),
+        db.Index(
+            "uq_attendance_enrollment_class_session",
+            "enrollment_id",
+            "class_session_id",
+            unique=True,
+            postgresql_where=db.text("class_session_id IS NOT NULL"),
+            sqlite_where=db.text("class_session_id IS NOT NULL"),
+        ),
+    )
+
+    class_session_id = db.Column(
+        db.UUID(as_uuid=True),
+        db.ForeignKey("class_sessions.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
     )
 
     enrollment_id = db.Column(
@@ -40,6 +58,12 @@ class Attendance(UUIDMixin, BaseModel):
     enrollment = db.relationship(
         "Enrollment",
         back_populates="attendances",
+        lazy="selectin",
+    )
+
+    class_session = db.relationship(
+        "ClassSession",
+        back_populates="attendance_records",
         lazy="selectin",
     )
 

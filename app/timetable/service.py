@@ -1,11 +1,20 @@
+from datetime import UTC, date, datetime, time
+from uuid import UUID
+
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import NotFound, Forbidden, Conflict, UnprocessableEntity
 from app.extensions import db
 from app.models.course_offering import CourseOffering
+from app.models.enrollment import Enrollment
 from app.models.faculty import Faculty
 from app.models.semester import Semester
-from app.timetable.models import Classroom, TimetableSlot
+from app.timetable.models import (
+    ClassSession,
+    ClassSessionEnrollment,
+    Classroom,
+    TimetableSlot,
+)
 from app.timetable.repository import (
     get_classroom_by_id,
     get_classroom_by_location,
@@ -445,6 +454,227 @@ def cancel_timetable_slot(slot_id):
         db.session.commit()
         return slot
 
+    except Exception:
+        db.session.rollback()
+        raise
+
+
+def _session_access(session, user_id):
+    from app.models.user import User
+
+    user = db.session.get(User, UUID(str(user_id)))
+    if user is None:
+        raise Forbidden("Authenticated user was not found.")
+
+    role_name = user.role.role_name.upper() if user.role else None
+    if role_name == "ADMIN":
+        return
+    if role_name != "FACULTY":
+        raise Forbidden(
+            "You do not have permission to manage this class session."
+        )
+
+    faculty = _get_faculty_for_user(user.id)
+    if faculty.id != session.offering.faculty_id:
+        raise Forbidden(
+            "You can manage sessions only for your assigned offerings."
+        )
+
+
+def create_class_session(data, user_id):
+    slot = db.session.get(TimetableSlot, data["timetable_slot_id"])
+    if slot is None:
+        raise NotFound("Timetable slot not found.")
+    if slot.status != "ACTIVE":
+        raise TimetableValidationError(
+            "A class session can be created only from an active timetable slot."
+        )
+
+    session_date = data["session_date"]
+    if not slot.effective_from <= session_date <= slot.effective_until:
+        raise TimetableValidationError(
+            "Session date must fall within the timetable slot's effective dates."
+        )
+    if session_date.isoweekday() != slot.day_of_week:
+        raise TimetableValidationError(
+            "Session date does not match the timetable slot's weekday."
+        )
+
+    session = ClassSession(
+        timetable_slot_id=slot.id,
+        offering_id=slot.offering_id,
+        session_date=session_date,
+        start_time=slot.start_time,
+        end_time=slot.end_time,
+        session_type=slot.session_type,
+        status="SCHEDULED",
+        attendance_finalized=False,
+        created_by=UUID(str(user_id)),
+    )
+    _session_access(session, user_id)
+    try:
+        db.session.add(session)
+        db.session.commit()
+        return session
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise TimetableConflictError(
+            "A class session already exists for this timetable slot and date."
+        ) from exc
+    except Exception:
+        db.session.rollback()
+        raise
+
+
+def get_class_sessions(
+    *,
+    offering_id=None,
+    start_date=None,
+    end_date=None,
+    status=None,
+    user_id=None,
+):
+    from sqlalchemy import select
+    from app.models.user import User
+
+    statement = select(ClassSession).order_by(
+        ClassSession.session_date,
+        ClassSession.start_time,
+    )
+    if user_id is not None:
+        user = db.session.get(User, UUID(str(user_id)))
+        if user is None:
+            raise Forbidden("Authenticated user was not found.")
+        role_name = user.role.role_name.upper() if user.role else None
+        if role_name == "FACULTY":
+            faculty = _get_faculty_for_user(user.id)
+            statement = statement.where(
+                ClassSession.offering.has(faculty_id=faculty.id)
+            )
+    if offering_id is not None:
+        statement = statement.where(ClassSession.offering_id == offering_id)
+    if start_date is not None:
+        statement = statement.where(ClassSession.session_date >= start_date)
+    if end_date is not None:
+        statement = statement.where(ClassSession.session_date <= end_date)
+    if status is not None:
+        statement = statement.where(ClassSession.status == status)
+    return db.session.scalars(statement).all()
+
+
+def get_class_session(session_id, user_id, *, for_update=False):
+    from sqlalchemy import select
+
+    statement = select(ClassSession).where(ClassSession.id == session_id)
+    if for_update:
+        statement = statement.with_for_update()
+    session = db.session.scalar(statement)
+    if session is None:
+        raise NotFound("Class session not found.")
+    _session_access(session, user_id)
+    return session
+
+
+def mark_class_session_held(session_id, user_id):
+    from sqlalchemy import select
+
+    session = get_class_session(session_id, user_id, for_update=True)
+    if session.status != "SCHEDULED":
+        raise TimetableConflictError(
+            "Only scheduled class sessions can be marked as held."
+        )
+    if session.session_date > date.today():
+        raise TimetableValidationError(
+            "A future class session cannot be marked as held."
+        )
+
+    session_date_end = datetime.combine(
+        session.session_date,
+        time.max,
+        tzinfo=UTC,
+    )
+    enrollments = db.session.scalars(
+        select(Enrollment).where(
+            Enrollment.offering_id == session.offering_id,
+            Enrollment.status == "ENROLLED",
+            Enrollment.created_at <= session_date_end,
+        )
+    ).all()
+    if not enrollments:
+        raise TimetableValidationError(
+            "Cannot hold a class session without enrolled students."
+        )
+
+    session.status = "HELD"
+    session.held_at = datetime.now(UTC)
+    db.session.add_all(
+        [
+            ClassSessionEnrollment(
+                class_session_id=session.id,
+                enrollment_id=enrollment.id,
+            )
+            for enrollment in enrollments
+        ]
+    )
+    try:
+        db.session.commit()
+        return session
+    except Exception:
+        db.session.rollback()
+        raise
+
+
+def finalize_class_session_attendance(session_id, user_id):
+    from sqlalchemy import func, select
+    from app.models.attendance import Attendance
+
+    session = get_class_session(session_id, user_id, for_update=True)
+    if session.status != "HELD":
+        raise TimetableConflictError(
+            "Only held class sessions can have attendance finalized."
+        )
+    if session.attendance_finalized:
+        raise TimetableConflictError(
+            "Attendance for this class session is already finalized."
+        )
+
+    missing_count = db.session.scalar(
+        select(func.count(ClassSessionEnrollment.id))
+        .outerjoin(
+            Attendance,
+            (Attendance.class_session_id == ClassSessionEnrollment.class_session_id)
+            & (Attendance.enrollment_id == ClassSessionEnrollment.enrollment_id),
+        )
+        .where(
+            ClassSessionEnrollment.class_session_id == session.id,
+            Attendance.id.is_(None),
+        )
+    ) or 0
+    if missing_count:
+        raise TimetableValidationError(
+            f"Attendance is missing for {missing_count} enrolled student(s)."
+        )
+
+    session.attendance_finalized = True
+    session.finalized_at = datetime.now(UTC)
+    try:
+        db.session.commit()
+        return session
+    except Exception:
+        db.session.rollback()
+        raise
+
+
+def cancel_class_session(session_id, user_id):
+    session = get_class_session(session_id, user_id, for_update=True)
+    if session.status != "SCHEDULED":
+        raise TimetableConflictError(
+            "Only scheduled class sessions can be cancelled."
+        )
+    session.status = "CANCELLED"
+    try:
+        db.session.commit()
+        return session
     except Exception:
         db.session.rollback()
         raise

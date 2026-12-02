@@ -1,6 +1,7 @@
 from flask.views import MethodView
 from flask_smorest import Blueprint, abort
 from flask_jwt_extended import get_jwt_identity
+from werkzeug.exceptions import Forbidden, NotFound
 
 from app.auth.permissions import role_required
 from app.timetable.schemas import (
@@ -11,6 +12,9 @@ from app.timetable.schemas import (
     TimetableSlotUpdateSchema,
     TimetableSlotFilterSchema,
     TimetableSlotResponseSchema,
+    ClassSessionCreateSchema,
+    ClassSessionQuerySchema,
+    ClassSessionResponseSchema,
 )
 from app.timetable.service import (
     create_classroom,
@@ -24,6 +28,11 @@ from app.timetable.service import (
     cancel_timetable_slot,
     TimetableValidationError,
     TimetableConflictError,
+    create_class_session,
+    get_class_sessions,
+    mark_class_session_held,
+    finalize_class_session_attendance,
+    cancel_class_session,
 )
 
 
@@ -244,3 +253,129 @@ class TimetableSlotCancelResource(MethodView):
             if exc.__class__.__name__ == "NotFound":
                 abort(404, message=str(exc))
             raise
+
+
+@blp.route("/timetable/sessions")
+class ClassSessionCollectionResource(MethodView):
+
+    @blp.doc(
+        summary="Create a dated class session",
+        description=(
+            "Creates one occurrence of an active weekly timetable slot. "
+            "The meeting must match the slot weekday and effective dates."
+        ),
+        security=[{"bearerAuth": []}],
+    )
+    @blp.arguments(ClassSessionCreateSchema)
+    @blp.response(201, ClassSessionResponseSchema)
+    @role_required("ADMIN", "FACULTY")
+    def post(self, data):
+        try:
+            return create_class_session(data, get_jwt_identity())
+        except NotFound as exc:
+            abort(404, message=str(exc))
+        except Forbidden as exc:
+            abort(403, message=str(exc))
+        except TimetableConflictError as exc:
+            abort(409, message=str(exc))
+        except TimetableValidationError as exc:
+            abort(422, message=str(exc))
+
+    @blp.doc(
+        summary="List dated class sessions",
+        description=(
+            "ADMIN can view all class sessions. FACULTY can view sessions "
+            "for their assigned offerings."
+        ),
+        security=[{"bearerAuth": []}],
+    )
+    @blp.arguments(ClassSessionQuerySchema, location="query")
+    @blp.response(200, ClassSessionResponseSchema(many=True))
+    @role_required("ADMIN", "FACULTY")
+    def get(self, query):
+        return get_class_sessions(
+            offering_id=query.get("offering_id"),
+            start_date=query.get("start_date"),
+            end_date=query.get("end_date"),
+            status=query.get("status"),
+            user_id=get_jwt_identity(),
+        )
+
+
+@blp.route("/timetable/sessions/<uuid:session_id>/held")
+class ClassSessionHeldResource(MethodView):
+
+    @blp.doc(
+        summary="Mark a class session as held",
+        description=(
+            "Snapshots currently enrolled students for the meeting. "
+            "Attendance can be recorded after this action."
+        ),
+        security=[{"bearerAuth": []}],
+    )
+    @blp.response(200, ClassSessionResponseSchema)
+    @role_required("ADMIN", "FACULTY")
+    def post(self, session_id):
+        try:
+            return mark_class_session_held(
+                session_id,
+                get_jwt_identity(),
+            )
+        except NotFound as exc:
+            abort(404, message=str(exc))
+        except Forbidden as exc:
+            abort(403, message=str(exc))
+        except TimetableConflictError as exc:
+            abort(409, message=str(exc))
+        except TimetableValidationError as exc:
+            abort(422, message=str(exc))
+
+
+@blp.route("/timetable/sessions/<uuid:session_id>/finalize-attendance")
+class ClassSessionAttendanceFinalizeResource(MethodView):
+
+    @blp.doc(
+        summary="Finalize class-session attendance",
+        description=(
+            "Finalizes the attendance register only after every student "
+            "in the session's enrollment snapshot has a recorded status."
+        ),
+        security=[{"bearerAuth": []}],
+    )
+    @blp.response(200, ClassSessionResponseSchema)
+    @role_required("ADMIN", "FACULTY")
+    def post(self, session_id):
+        try:
+            return finalize_class_session_attendance(
+                session_id,
+                get_jwt_identity(),
+            )
+        except NotFound as exc:
+            abort(404, message=str(exc))
+        except Forbidden as exc:
+            abort(403, message=str(exc))
+        except TimetableConflictError as exc:
+            abort(409, message=str(exc))
+        except TimetableValidationError as exc:
+            abort(422, message=str(exc))
+
+
+@blp.route("/timetable/sessions/<uuid:session_id>/cancel")
+class ClassSessionCancelResource(MethodView):
+
+    @blp.doc(
+        summary="Cancel a scheduled class session",
+        description="Cancels a meeting without deleting its record.",
+        security=[{"bearerAuth": []}],
+    )
+    @blp.response(200, ClassSessionResponseSchema)
+    @role_required("ADMIN", "FACULTY")
+    def post(self, session_id):
+        try:
+            return cancel_class_session(session_id, get_jwt_identity())
+        except NotFound as exc:
+            abort(404, message=str(exc))
+        except Forbidden as exc:
+            abort(403, message=str(exc))
+        except TimetableConflictError as exc:
+            abort(409, message=str(exc))

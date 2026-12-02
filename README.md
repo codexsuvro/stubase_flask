@@ -352,6 +352,8 @@ The following modules have been implemented as part of the current development r
 | Academic Results | Implemented |
 | Academic Calendar Validation | Implemented |
 | Student and Faculty Dashboards | Implemented |
+| Class-Meeting Attendance Registers | Implemented |
+| Period-Scoped Academic KPI API | Implemented |
 | Assignment Management | Implemented |
 | Assignment Submission and Grading | Implemented |
 | Assignment PDF Storage | Implemented |
@@ -554,6 +556,38 @@ date was set).
 | GET | `/finance/reports/outstanding-breakdown` | Paginated per-student outstanding balances with optional minimum overdue days |
 | GET | `/finance/reports/collection-efficiency` | Outstanding invoice aging buckets as of a reference date |
 | GET | `/finance/reports/scholarship-utilization` | Active award commitments and applied amounts versus program budgets |
+
+### Academic KPIs and Class-Meeting Attendance
+
+`GET /analytics/kpis/academic` is an ADMIN-only, deterministic KPI endpoint.
+It accepts optional `academic_year_id`, `semester_id`, and `department_id`
+filters. Without a period filter it uses the single unambiguous active
+semester; if the active period is ambiguous, callers must specify one.
+
+The response includes active enrollment and headcount, offering fill rate,
+waitlist backlog, class-meeting attendance, published-grade pass rate and
+credit-weighted term GPA, plus assignment submission rates. Each rate has its
+numerator or denominator in the response. A percentage is `null` when its
+denominator is zero. Current enrollment status is used; historical enrollment
+lifecycle snapshots are not yet available.
+
+Attendance is now attached to a dated occurrence of a recurring timetable
+slot. Faculty or administrators create a session, mark it held to snapshot
+the then-enrolled students, record one attendance status per snapshot member,
+and finalize the complete register. Cancelled and unfinalized meetings do not
+enter attendance-rate denominators. Existing date-only attendance records
+remain readable and are not silently assigned to a class meeting; they are
+excluded from class-meeting KPIs.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/timetable/sessions` | Create one dated occurrence of an active timetable slot |
+| GET | `/timetable/sessions` | List dated sessions (faculty is scoped to assigned offerings) |
+| POST | `/timetable/sessions/{session_id}/held` | Snapshot the eligible enrollment roster for a held meeting |
+| POST | `/timetable/sessions/{session_id}/finalize-attendance` | Finalize only after every snapshot member has an attendance record |
+| POST | `/timetable/sessions/{session_id}/cancel` | Cancel a scheduled meeting without deleting its record |
+| POST | `/attendance` | Record attendance against a held `class_session_id` (legacy date-only records remain supported) |
+| GET | `/analytics/kpis/academic` | Get term/year and department-scoped academic KPIs |
 
 ### Scholarships and Concessions
 
@@ -800,10 +834,14 @@ StuBase is actively under development. The following table reflects the current 
 | Immutable invoice snapshots and private invoice PDFs | Implemented |
 | Manual payment recording and receipt PDFs | Implemented |
 | Dues, late fees, and due-status reports | Implemented |
-| Financial reports and payment gateways | Pending |
-| Advanced analytics, at-risk insights, and ML prediction | Pending |
+| Financial reports | Implemented |
+| Payment gateway integration | Later; sandbox only |
+| Period-scoped academic KPIs and class-meeting attendance | Implemented |
+| Enrollment trends, grade distribution, and dashboard KPI integration | Pending |
+| Assessment participation states and enrollment lifecycle history | Pending |
+| At-risk insights and ML prediction | Pending; requires validated historical outcomes |
 | Docker, background jobs, health checks, and production infrastructure | Pending |
-| Automated test suite | Planned after feature development |
+| Automated pytest suite and reusable fixtures | Planned alongside new module work |
 | CI/CD, observability, load testing, and deployment | Pending |
 
 *Implementation status reflects ongoing development and does not indicate complete production readiness.*
@@ -832,13 +870,23 @@ The project emphasizes practical software engineering principles:
 
 Remaining work is planned in these phases:
 
-1. Institutional operations: dues, late fees, and due-status reports are
-   implemented. Fee structures, scholarships, concessions, invoices, manual
-   payments, and receipt PDFs are implemented. Financial reports and payment
-   gateways remain later work. Notifications and announcements are implemented.
-2. Analytics: dashboard KPI extensions, exports, at-risk analysis, and dropout-risk prediction.
-3. Production infrastructure: Docker, Redis/Celery, health checks, caching, rate limiting, and environment configuration.
-4. Engineering quality and delivery: automated tests after feature development, CI/CD, observability, load testing, and deployment.
+1. **Analytics data readiness:** Keep published course grades as the source for
+   official pass-rate and GPA metrics. Populate dated class sessions from
+   timetable and academic-calendar data, add explicit assessment participation
+   states, and add enrollment lifecycle history before reporting missed
+   assessments, retention, or dropout outcomes.
+2. **Analytics and reporting:** Extend the period-scoped KPI API with enrollment
+   trends and grade distributions, integrate agreed KPIs into role-based
+   dashboards, and add Excel/PDF exports. Then add explainable rules-based
+   at-risk indicators. Consider dropout-risk ML only after validated historical
+   outcomes exist; any optional LLM explainer must receive sanitized aggregates
+   and must not calculate KPI values.
+3. **Production readiness:** Docker Compose, health/readiness endpoints,
+   Redis/Celery, caching, rate limiting, structured logging/request IDs, Sentry,
+   and Prometheus. Reuse the existing Cloudflare R2 integration for file storage.
+4. **Quality and delivery:** Build pytest coverage and reusable fixtures
+   alongside new module work, then improve coverage, add Ruff/Black/mypy and
+   pre-commit, CI, load testing, deployment, and final documentation.
 
 ---
 
