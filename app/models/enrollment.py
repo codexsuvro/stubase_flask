@@ -79,6 +79,12 @@ class Enrollment(UUIDMixin, BaseModel):
         back_populates="enrollment",
         lazy="selectin",
     )
+
+    assessment_participations = db.relationship(
+        "AssessmentParticipation",
+        back_populates="enrollment",
+        lazy="selectin",
+    )
     
     course_grade = db.relationship(
         "CourseGrade",

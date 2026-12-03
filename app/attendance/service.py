@@ -2,6 +2,7 @@ from datetime import date
 from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from app.attendance.constants import DEFAULT_MINIMUM_ATTENDANCE_PERCENTAGE
 from app.extensions import db
 from app.models.user import User
 from app.models.faculty import Faculty
@@ -184,7 +185,7 @@ def get_student_attendance_summary(user_id):
 
 def get_student_attendance_shortage(
     user_id,
-    minimum_percentage=75.0,
+    minimum_percentage=DEFAULT_MINIMUM_ATTENDANCE_PERCENTAGE,
 ):
     """
     Return attendance shortage information for all student enrollments.
@@ -452,7 +453,7 @@ def get_attendance_history(attendance_id, user_id):
 def get_attendance_shortage(
     enrollment_id,
     user_id,
-    minimum_percentage=75.0,
+    minimum_percentage=DEFAULT_MINIMUM_ATTENDANCE_PERCENTAGE,
 ):
     enrollment = db.session.get(Enrollment, enrollment_id)
 

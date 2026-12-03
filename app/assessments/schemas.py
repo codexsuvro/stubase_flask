@@ -288,3 +288,44 @@ class AssessmentPaginatedResponseSchema(Schema):
         AssessmentPaginationMetadataSchema,
         dump_only=True,
     )
+
+
+class AssessmentParticipationUpdateSchema(Schema):
+    status = fields.String(
+        required=True,
+        validate=validate.OneOf(("ATTENDED", "ABSENT", "EXCUSED")),
+    )
+
+
+class AssessmentParticipationStudentSchema(Schema):
+    student_id = fields.String()
+    first_name = fields.String()
+    last_name = fields.String()
+
+
+class AssessmentParticipationAuditSchema(Schema):
+    previous_status = fields.String()
+    new_status = fields.String()
+    changed_by = fields.UUID()
+    changed_at = fields.DateTime()
+
+
+class AssessmentParticipationEntrySchema(Schema):
+    enrollment_id = fields.UUID()
+    status = fields.String()
+    marked_by = fields.UUID(allow_none=True)
+    status_history = fields.List(
+        fields.Nested(AssessmentParticipationAuditSchema)
+    )
+    student = fields.Nested(AssessmentParticipationStudentSchema)
+
+
+class AssessmentParticipationRosterSchema(Schema):
+    assessment_id = fields.UUID()
+    captured_by = fields.UUID()
+    captured_at = fields.DateTime()
+    finalized_at = fields.DateTime(allow_none=True)
+    finalized_by = fields.UUID(allow_none=True)
+    total_participants = fields.Integer()
+    pending_participants = fields.Integer()
+    entries = fields.List(fields.Nested(AssessmentParticipationEntrySchema))
