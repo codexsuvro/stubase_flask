@@ -61,16 +61,61 @@ and an empty population returns an empty list.
   endpoints, but is not assigned to a class meeting or included in class-meeting
   KPIs.
 
+## Assessment participation data readiness
+
+- An assessment roster snapshots enrollments currently marked `ENROLLED` in
+  the assessment's offering. It must be captured before or on the assessment
+  date; past rosters cannot be reconstructed from current enrollment status.
+- Each captured participant starts as `PENDING`. `ATTENDED`, `ABSENT`, and
+  `EXCUSED` are explicit outcomes; `PENDING` is never treated as absence.
+- A roster can be finalized only after every participant has an explicit
+  outcome. Finalized rosters are immutable.
+- Each status change records its previous and new state, actor, and timestamp;
+  roster responses expose these events in each entry's `status_history`.
+- Participation records are not yet a missing-assessment KPI. That metric
+  must be separately defined against finalized rosters and eligible students.
+
+## Rules-based at-risk insights
+
+- Rules-based at-risk indicators are separate evidence signals, not a
+  weighted score or prediction. A currently `ENROLLED` student is returned
+  when at least one scoped signal is present:
+  - Low attendance: attended (`PRESENT` or `LATE`) meetings divided by expected
+    enrollment-snapshot meetings is below 75% for a course offering. Only held
+    sessions with finalized registers count; legacy date-only attendance is
+    excluded. The threshold matches the existing attendance-shortage default.
+  - Published failing grade: at least one `PUBLISHED` course grade has
+    `result_status = FAIL`. Draft, unpublished, and `INCOMPLETE` grades do not
+    trigger this signal.
+  - Missed assessment: at least one enrollment entry is `ABSENT` on a
+    finalized assessment roster. `PENDING` and `EXCUSED` do not count, and a
+    missing assessment-result row is never used as evidence.
+  - Missing assignment: at least one `PUBLISHED` assignment is past its
+    deadline and has no submission row for the student. The denominator uses
+    current `ENROLLED` records because historical enrollment-at-deadline data
+    is not available.
+- The admin-only `GET /analytics/insights/at-risk` API accepts the same
+  academic-year, semester, and department scope as the academic KPI endpoint,
+  plus pagination. Its response includes evidence for each indicator and
+  counts describing source-data coverage. Zero coverage means an indicator
+  cannot be evaluated; it does not mean the student has no risk.
+- These indicators are prompts for staff review, not diagnoses, definitive
+  judgments, or validated dropout predictions. The API does not calculate a
+  combined score. Dropout-risk ML remains deferred until historical outcomes
+  are suitable for time-separated validation and fairness/calibration checks.
+
 ## Metrics intentionally not reported yet
 
 - A missing assessment-result row does **not** mean the student missed the
-  assessment. Missing-assessment KPIs require an explicit participation
-  register/state (for example attended, absent, or excused) and an eligible
-  assessment roster. Until then, absence is not inferred.
+  assessment. Missing-assessment KPIs require a finalized participation
+  register and an eligible assessment roster; absence is not inferred from
+  missing result rows.
 - Current enrollment status cannot reconstruct historical enrollment
-  populations. Retention, dropout, historical active-headcount trends, and
-  historical assignment denominators require enrollment lifecycle history.
-  Existing rows must not be backfilled with invented historical transitions.
+  populations. Lifecycle events are recorded going forward, but existing rows
+  have incomplete history and must not be backfilled with invented transitions.
+  Retention, dropout, and historical active-headcount reporting must use only
+  populations with verified lifecycle coverage; historical assignment
+  denominators additionally require enrollment status as of each deadline.
 - Enrollment-intake trends may use immutable `created_at` timestamps, but they
   represent new enrollment records, not historical active-population totals.
 - Assignment rates for historical periods use the currently enrolled

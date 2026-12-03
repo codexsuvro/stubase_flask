@@ -571,8 +571,9 @@ UTC creation month, offering fill rate, waitlist backlog, class-meeting
 attendance, published-grade pass rate and letter-grade distribution,
 credit-weighted term GPA, plus assignment submission rates. Each rate has its
 numerator or denominator in the response. A percentage is `null` when its
-denominator is zero. Current enrollment status is used; historical enrollment
-lifecycle snapshots are not yet available.
+denominator is zero. Enrollment lifecycle events are recorded going forward;
+existing enrollment records are not backfilled, so historical reporting must
+exclude rows whose lifecycle history is incomplete.
 
 The admin dashboard keeps its institution-wide legacy metrics and labels
 their population and time basis in `legacy_metrics_scope`. Pass
@@ -599,8 +600,12 @@ meeting; they are excluded from class-meeting KPIs.
 | POST | `/timetable/sessions/{session_id}/cancel` | Cancel a scheduled meeting without deleting its record |
 | POST | `/attendance` | Record attendance against a held `class_session_id` (legacy date-only records remain supported) |
 | GET | `/analytics/kpis/academic` | Get term/year and department-scoped academic KPIs |
+| GET | `/analytics/insights/at-risk` | Get paginated evidence-based student review indicators |
 | GET | `/analytics/reports/academic.pdf` | Download scoped academic KPIs as PDF |
 | GET | `/analytics/reports/academic.xlsx` | Download scoped academic KPIs as an XLSX workbook |
+| POST/GET | `/assessments/{assessment_id}/participation-roster` | Capture the currently enrolled roster or view its states |
+| PATCH | `/assessments/{assessment_id}/participation-roster/{enrollment_id}` | Mark a roster entry `ATTENDED`, `ABSENT`, or `EXCUSED` |
+| POST | `/assessments/{assessment_id}/participation-roster/finalize` | Finalize after every participant has an explicit state |
 
 Both export endpoints are ADMIN-only and accept the same optional
 `academic_year_id`, `semester_id`, and `department_id` filters as the KPI
@@ -608,6 +613,37 @@ endpoint. Downloads are generated from the same deterministic KPI service,
 include scope, generation time, and methodology, and are marked `no-store`.
 PDF generation uses the existing ReportLab dependency. XLSX generation uses
 the `openpyxl` dependency included in `requirements.txt`.
+
+### Enrollment lifecycle history
+
+Admin enrollment creation and new waitlist promotions record an initial
+`ENROLLED` event. A waitlist promotion can also reactivate a withdrawn
+enrollment, recording that status transition instead of creating a duplicate.
+`PATCH /enrollments/{enrollment_id}/status` records reasoned,
+UTC-timestamped transitions (`ENROLLED` to `WITHDRAWN` or `COMPLETED`;
+`WITHDRAWN` to `ENROLLED`). Completion is terminal. Reinstatement requires an
+open offering, active semester and academic year, and available capacity.
+`GET /enrollments/{enrollment_id}/history` returns events in effective-time
+order and reports whether the original enrollment event is known. Existing
+records are intentionally not backfilled; an incomplete history must not be
+treated as a complete historical cohort.
+
+Assessment rosters snapshot students currently enrolled in the offering and
+start each entry as `PENDING`. Faculty assigned to the offering or an admin
+can record `ATTENDED`, `ABSENT`, or `EXCUSED` on or after the assessment date.
+Rosters must be captured before or on that date and cannot be finalized until
+all entries have explicit states. Finalized rosters are immutable. These
+records include an actor-and-time status history in each entry's
+`status_history`; a missing-result KPI is not reported yet.
+
+The admin-only at-risk insights endpoint is period- and department-scoped and
+returns students with at least one evidence-backed indicator: attendance below
+75% in finalized class-session registers, a published failing course grade, an
+`ABSENT` state on a finalized assessment roster, or a missing submission for a
+published assignment past its deadline. It returns evidence and source-data
+coverage, not a combined score or dropout prediction. Legacy date-only
+attendance, unpublished grades, pending/excused participation states, and
+unpublished or not-yet-due assignments do not trigger indicators.
 
 ### Scholarships and Concessions
 
@@ -859,7 +895,8 @@ StuBase is actively under development. The following table reflects the current 
 | Period-scoped academic KPIs and class-meeting attendance | Implemented |
 | Enrollment trends, grade distribution, and admin dashboard KPI integration | Implemented |
 | Academic KPI report exports (PDF and XLSX) | Implemented |
-| Assessment participation states and enrollment lifecycle history | Pending |
+| Assessment participation rosters and explicit states | Implemented |
+| Enrollment lifecycle history | Implemented; existing records are not backfilled |
 | At-risk insights and ML prediction | Pending; requires validated historical outcomes |
 | Docker, background jobs, health checks, and production infrastructure | Pending |
 | Automated pytest suite and reusable fixtures | Deferred until feature development is complete |
@@ -893,16 +930,16 @@ Remaining work is planned in these phases:
 
 1. **Analytics data readiness:** Keep published course grades as the source for
    official pass-rate and GPA metrics; that contract is frozen. Continue
-   populating dated class sessions from timetable data, and add explicit
-   assessment participation states and enrollment lifecycle history before
-   reporting missed assessments, retention, or dropout outcomes.
+   populating dated class sessions and finalized participation rosters so the
+   corresponding at-risk indicators have usable evidence. Populate and
+   validate complete lifecycle histories before reporting retention or
+   dropout outcomes; legacy enrollment histories are incomplete.
 2. **Analytics and reporting:** The deterministic KPI API now includes
    enrollment trends, grade distributions, and optional term-scoped metrics on
-   the admin dashboard, with scoped PDF and XLSX exports. Next, add explicit
-   assessment participation states before using missed assessments in
-   explainable rules-based at-risk indicators. Consider dropout-risk ML only
-   after validated historical outcomes exist; any optional LLM explainer must
-   receive sanitized aggregates and must not calculate KPI values.
+   the admin dashboard, with scoped PDF and XLSX exports. The admin API also
+   provides paginated, explainable at-risk indicators. Consider dropout-risk ML
+   only after validated historical outcomes exist; any optional LLM explainer
+   must receive sanitized aggregates and must not calculate KPI values.
 3. **Production readiness:** Docker Compose, health/readiness endpoints,
    Redis/Celery, caching, rate limiting, structured logging/request IDs, Sentry,
    and Prometheus. Reuse the existing Cloudflare R2 integration for file storage.

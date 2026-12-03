@@ -36,6 +36,7 @@ from app.attendance.service import (
 
 from flask import request
 from flask_jwt_extended import get_jwt_identity
+from app.attendance.constants import DEFAULT_MINIMUM_ATTENDANCE_PERCENTAGE
 
 
 blp = Blueprint(
@@ -242,7 +243,10 @@ class AttendanceShortageResource(MethodView):
     def get(self, enrollment_id):
         try:
             threshold = float(
-                request.args.get("minimum_percentage", 75)
+                request.args.get(
+                    "minimum_percentage",
+                    DEFAULT_MINIMUM_ATTENDANCE_PERCENTAGE,
+                )
             )
 
             if not 0 < threshold <= 100:
@@ -333,7 +337,10 @@ class MyAttendanceShortageResource(MethodView):
     def get(self):
         try:
             threshold = float(
-                request.args.get("minimum_percentage", 75)
+                request.args.get(
+                    "minimum_percentage",
+                    DEFAULT_MINIMUM_ATTENDANCE_PERCENTAGE,
+                )
             )
 
             if not 0 < threshold <= 100:

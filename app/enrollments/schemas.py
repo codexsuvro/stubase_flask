@@ -61,6 +61,38 @@ class EnrollmentResponseSchema(Schema):
     updated_at = fields.DateTime(dump_only=True)
 
 
+class EnrollmentStatusUpdateSchema(Schema):
+    status = fields.String(
+        required=True,
+        validate=validate.OneOf(
+            ("ENROLLED", "WITHDRAWN", "COMPLETED")
+        ),
+    )
+    reason = fields.String(
+        required=True,
+        validate=validate.Length(min=3, max=500),
+    )
+
+
+class EnrollmentStatusHistoryEventSchema(Schema):
+    id = fields.UUID()
+    previous_status = fields.String(allow_none=True)
+    new_status = fields.String()
+    effective_at = fields.DateTime()
+    changed_by_user_id = fields.UUID()
+    reason = fields.String()
+    recorded_at = fields.DateTime()
+
+
+class EnrollmentStatusHistoryResponseSchema(Schema):
+    enrollment_id = fields.UUID()
+    current_status = fields.String()
+    history_complete = fields.Boolean()
+    events = fields.List(
+        fields.Nested(EnrollmentStatusHistoryEventSchema)
+    )
+
+
 class EnrollmentQuerySchema(Schema):
     page = fields.Integer(
         load_default=1,

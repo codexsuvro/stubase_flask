@@ -1,4 +1,4 @@
-from marshmallow import Schema, fields
+from marshmallow import Schema, fields, validate
 
 
 class AcademicKpiQuerySchema(Schema):
@@ -90,4 +90,91 @@ class AcademicKpiResponseSchema(Schema):
     published_grade_distribution = fields.List(
         fields.Nested(PublishedGradeDistributionSchema)
     )
+    methodology = fields.List(fields.String())
+
+
+class AtRiskInsightsQuerySchema(AcademicKpiQuerySchema):
+    page = fields.Integer(
+        load_default=1,
+        validate=validate.Range(min=1),
+    )
+    per_page = fields.Integer(
+        load_default=50,
+        validate=validate.Range(min=1, max=100),
+    )
+
+
+class AtRiskSummarySchema(Schema):
+    evaluated_students = fields.Integer()
+    flagged_students = fields.Integer()
+
+
+class AtRiskIndicatorStudentCountsSchema(Schema):
+    low_attendance = fields.Integer()
+    published_fail_grade = fields.Integer()
+    missed_assessment = fields.Integer()
+    missing_assignment = fields.Integer()
+
+
+class AtRiskDataCoverageSchema(Schema):
+    active_course_enrollments = fields.Integer()
+    active_students = fields.Integer()
+    finalized_class_sessions = fields.Integer()
+    published_course_grades = fields.Integer()
+    finalized_assessment_rosters = fields.Integer()
+    overdue_published_assignments = fields.Integer()
+
+
+class AtRiskEvidenceSchema(Schema):
+    indicator = fields.String()
+    course_code = fields.String(allow_none=True)
+    course_name = fields.String(allow_none=True)
+    offering_id = fields.UUID(allow_none=True)
+    section_code = fields.String(allow_none=True)
+    attendance_rate_pct = fields.Float(allow_none=True)
+    minimum_required_pct = fields.Float(allow_none=True)
+    attended_meetings = fields.Integer(allow_none=True)
+    expected_meetings = fields.Integer(allow_none=True)
+    result_status = fields.String(allow_none=True)
+    letter_grade = fields.String(allow_none=True)
+    grade_point = fields.Decimal(
+        as_string=True,
+        places=2,
+        allow_none=True,
+    )
+    assessment_id = fields.UUID(allow_none=True)
+    assessment_name = fields.String(allow_none=True)
+    assessment_date = fields.Date(allow_none=True)
+    participation_status = fields.String(allow_none=True)
+    assignment_id = fields.UUID(allow_none=True)
+    assignment_title = fields.String(allow_none=True)
+    assignment_due_at = fields.DateTime(allow_none=True)
+
+
+class AtRiskStudentSchema(Schema):
+    student_id = fields.String()
+    first_name = fields.String()
+    last_name = fields.String()
+    evidence = fields.List(fields.Nested(AtRiskEvidenceSchema))
+
+
+class AtRiskPaginationSchema(Schema):
+    page = fields.Integer()
+    per_page = fields.Integer()
+    total_records = fields.Integer()
+    total_pages = fields.Integer()
+    has_next = fields.Boolean()
+    has_previous = fields.Boolean()
+
+
+class AtRiskInsightsResponseSchema(Schema):
+    generated_at = fields.DateTime()
+    filters = fields.Nested(AcademicKpiFiltersSchema)
+    summary = fields.Nested(AtRiskSummarySchema)
+    indicator_student_counts = fields.Nested(
+        AtRiskIndicatorStudentCountsSchema
+    )
+    data_coverage = fields.Nested(AtRiskDataCoverageSchema)
+    pagination = fields.Nested(AtRiskPaginationSchema)
+    students = fields.List(fields.Nested(AtRiskStudentSchema))
     methodology = fields.List(fields.String())

@@ -1,9 +1,12 @@
+from datetime import UTC, datetime
+
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models.student import Student
 from app.models.course_offering import CourseOffering
 from app.models.enrollment import Enrollment
+from app.models.enrollment_status_history import EnrollmentStatusHistory
 from app.models.course_waitlist import CourseWaitlist
 
 from app.waitlists.repository import (
@@ -52,6 +55,7 @@ def _get_locked_offering(offering_id):
         select(CourseOffering)
         .where(CourseOffering.id == offering_id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
 
     offering = db.session.scalar(statement)
@@ -105,17 +109,20 @@ def join_waitlist(user_id, offering_id):
             "Student and course must belong to the same department."
         )
 
-    enrolled = db.session.scalar(
-        select(Enrollment.id).where(
+    existing_enrollment = db.session.scalar(
+        select(Enrollment).where(
             Enrollment.student_id == student.id,
             Enrollment.offering_id == offering.id,
-            Enrollment.status == "ENROLLED",
         ).limit(1)
     )
 
-    if enrolled:
+    if existing_enrollment and existing_enrollment.status == "ENROLLED":
         raise WaitlistConflictError(
             "Student is already enrolled in this course offering."
+        )
+    if existing_enrollment and existing_enrollment.status == "COMPLETED":
+        raise WaitlistConflictError(
+            "A completed enrollment cannot be added to the waitlist."
         )
 
     enrollment_count = _get_enrollment_count(offering.id)
@@ -249,7 +256,7 @@ def cancel_waitlist_entry(waitlist_id, user_id=None):
         raise
 
 
-def promote_next_student(offering_id):
+def promote_next_student(offering_id, actor_user_id):
 
     offering = _get_locked_offering(offering_id)
 
@@ -273,6 +280,7 @@ def promote_next_student(offering_id):
             CourseWaitlist.id.asc(),
         )
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
 
     waiting_entries = db.session.scalars(statement).all()
@@ -294,23 +302,53 @@ def promote_next_student(offering_id):
             entry.status = "INELIGIBLE"
             continue
 
-        enrollment = Enrollment(
-            student_id=entry.student_id,
-            course_id=offering.course_id,
-            offering_id=offering.id,
-            academic_year=offering.semester.academic_year.name,
-            semester=offering.semester.semester_number,
-            status="ENROLLED",
+        effective_at = datetime.now(UTC)
+        existing_enrollment = db.session.scalar(
+            select(Enrollment)
+            .where(
+                Enrollment.student_id == entry.student_id,
+                Enrollment.offering_id == offering.id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
-
-        entry.status = "PROMOTED"
-
-        db.session.add(enrollment)
-        db.session.flush()
-
-        entry.promoted_enrollment_id = enrollment.id
+        if existing_enrollment and existing_enrollment.status != "WITHDRAWN":
+            entry.status = "INELIGIBLE"
+            continue
 
         try:
+            entry.status = "PROMOTED"
+
+            if existing_enrollment:
+                enrollment = existing_enrollment
+                previous_status = enrollment.status
+                enrollment.status = "ENROLLED"
+            else:
+                enrollment = Enrollment(
+                    student_id=entry.student_id,
+                    course_id=offering.course_id,
+                    offering_id=offering.id,
+                    academic_year=offering.semester.academic_year.name,
+                    semester=offering.semester.semester_number,
+                    status="ENROLLED",
+                    created_at=effective_at,
+                    updated_at=effective_at,
+                )
+                previous_status = None
+                db.session.add(enrollment)
+                db.session.flush()
+
+            db.session.add(
+                EnrollmentStatusHistory(
+                    enrollment_id=enrollment.id,
+                    previous_status=previous_status,
+                    new_status="ENROLLED",
+                    effective_at=effective_at,
+                    changed_by_user_id=actor_user_id,
+                    reason="Promoted from the offering waitlist.",
+                )
+            )
+            entry.promoted_enrollment_id = enrollment.id
             db.session.commit()
 
             return {

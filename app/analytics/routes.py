@@ -6,10 +6,13 @@ from app.analytics.repository import KpiPeriodError
 from app.analytics.schemas import (
     AcademicKpiQuerySchema,
     AcademicKpiResponseSchema,
+    AtRiskInsightsQuerySchema,
+    AtRiskInsightsResponseSchema,
 )
 from app.analytics.service import (
     export_academic_kpi_report,
     get_academic_kpi_overview,
+    get_at_risk_student_overview,
 )
 from app.auth.permissions import role_required
 
@@ -77,6 +80,33 @@ class AcademicKpiOverviewResource(MethodView):
                 academic_year_id=query.get("academic_year_id"),
                 semester_id=query.get("semester_id"),
                 department_id=query.get("department_id"),
+            )
+        except KpiPeriodError as exc:
+            abort(422, message=str(exc))
+
+
+@blp.route("/insights/at-risk")
+class AtRiskStudentInsightsResource(MethodView):
+    @blp.doc(
+        summary="Get explainable student at-risk indicators",
+        description=(
+            "Returns paginated, evidence-backed staff-review indicators "
+            "for currently enrolled students. It does not calculate a "
+            "combined score or predict dropout."
+        ),
+        security=[{"bearerAuth": []}],
+    )
+    @blp.arguments(AtRiskInsightsQuerySchema, location="query")
+    @blp.response(200, AtRiskInsightsResponseSchema)
+    @role_required("ADMIN")
+    def get(self, query):
+        try:
+            return get_at_risk_student_overview(
+                academic_year_id=query.get("academic_year_id"),
+                semester_id=query.get("semester_id"),
+                department_id=query.get("department_id"),
+                page=query["page"],
+                per_page=query["per_page"],
             )
         except KpiPeriodError as exc:
             abort(422, message=str(exc))

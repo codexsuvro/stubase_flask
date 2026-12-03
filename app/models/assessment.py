@@ -104,6 +104,14 @@ class Assessment(UUIDMixin, BaseModel):
         lazy="selectin",
     )
 
+    participation_roster = db.relationship(
+        "AssessmentParticipationRoster",
+        back_populates="assessment",
+        uselist=False,
+        lazy="selectin",
+        cascade="all, delete-orphan",
+    )
+
     def __repr__(self):
         return (
             f"<Assessment {self.assessment_name} "

@@ -137,8 +137,8 @@ def list_enrollments_by_student(student_id):
     return db.session.scalars(statement).all()
 
 
-def create_enrollment(enrollment):
-    db.session.add(enrollment)
+def create_enrollment(enrollment, status_history):
+    db.session.add_all([enrollment, status_history])
     db.session.commit()
     db.session.refresh(enrollment)
     return enrollment

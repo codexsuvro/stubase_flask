@@ -79,6 +79,12 @@ class Enrollment(UUIDMixin, BaseModel):
         back_populates="enrollment",
         lazy="selectin",
     )
+
+    assessment_participations = db.relationship(
+        "AssessmentParticipation",
+        back_populates="enrollment",
+        lazy="selectin",
+    )
     
     course_grade = db.relationship(
         "CourseGrade",
@@ -86,6 +92,12 @@ class Enrollment(UUIDMixin, BaseModel):
         uselist=False,
         lazy="selectin",
         cascade="all, delete-orphan",
+    )
+
+    status_history = db.relationship(
+        "EnrollmentStatusHistory",
+        back_populates="enrollment",
+        lazy="selectin",
     )
 
     def __repr__(self):
