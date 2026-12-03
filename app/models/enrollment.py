@@ -94,6 +94,12 @@ class Enrollment(UUIDMixin, BaseModel):
         cascade="all, delete-orphan",
     )
 
+    status_history = db.relationship(
+        "EnrollmentStatusHistory",
+        back_populates="enrollment",
+        lazy="selectin",
+    )
+
     def __repr__(self):
         return (
             f"<Enrollment {self.student_id} "

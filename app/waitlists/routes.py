@@ -180,7 +180,10 @@ class WaitlistPromotionResource(MethodView):
     def post(self, offering_id):
 
         try:
-            return promote_next_student(offering_id)
+            return promote_next_student(
+                offering_id,
+                actor_user_id=get_jwt_identity(),
+            )
 
         except Exception as exc:
             handle_error(exc)

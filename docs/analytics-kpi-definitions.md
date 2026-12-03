@@ -111,9 +111,11 @@ and an empty population returns an empty list.
   register and an eligible assessment roster; absence is not inferred from
   missing result rows.
 - Current enrollment status cannot reconstruct historical enrollment
-  populations. Retention, dropout, historical active-headcount trends, and
-  historical assignment denominators require enrollment lifecycle history.
-  Existing rows must not be backfilled with invented historical transitions.
+  populations. Lifecycle events are recorded going forward, but existing rows
+  have incomplete history and must not be backfilled with invented transitions.
+  Retention, dropout, and historical active-headcount reporting must use only
+  populations with verified lifecycle coverage; historical assignment
+  denominators additionally require enrollment status as of each deadline.
 - Enrollment-intake trends may use immutable `created_at` timestamps, but they
   represent new enrollment records, not historical active-population totals.
 - Assignment rates for historical periods use the currently enrolled

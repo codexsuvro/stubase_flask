@@ -571,8 +571,9 @@ UTC creation month, offering fill rate, waitlist backlog, class-meeting
 attendance, published-grade pass rate and letter-grade distribution,
 credit-weighted term GPA, plus assignment submission rates. Each rate has its
 numerator or denominator in the response. A percentage is `null` when its
-denominator is zero. Current enrollment status is used; historical enrollment
-lifecycle snapshots are not yet available.
+denominator is zero. Enrollment lifecycle events are recorded going forward;
+existing enrollment records are not backfilled, so historical reporting must
+exclude rows whose lifecycle history is incomplete.
 
 The admin dashboard keeps its institution-wide legacy metrics and labels
 their population and time basis in `legacy_metrics_scope`. Pass
@@ -612,6 +613,20 @@ endpoint. Downloads are generated from the same deterministic KPI service,
 include scope, generation time, and methodology, and are marked `no-store`.
 PDF generation uses the existing ReportLab dependency. XLSX generation uses
 the `openpyxl` dependency included in `requirements.txt`.
+
+### Enrollment lifecycle history
+
+Admin enrollment creation and new waitlist promotions record an initial
+`ENROLLED` event. A waitlist promotion can also reactivate a withdrawn
+enrollment, recording that status transition instead of creating a duplicate.
+`PATCH /enrollments/{enrollment_id}/status` records reasoned,
+UTC-timestamped transitions (`ENROLLED` to `WITHDRAWN` or `COMPLETED`;
+`WITHDRAWN` to `ENROLLED`). Completion is terminal. Reinstatement requires an
+open offering, active semester and academic year, and available capacity.
+`GET /enrollments/{enrollment_id}/history` returns events in effective-time
+order and reports whether the original enrollment event is known. Existing
+records are intentionally not backfilled; an incomplete history must not be
+treated as a complete historical cohort.
 
 Assessment rosters snapshot students currently enrolled in the offering and
 start each entry as `PENDING`. Faculty assigned to the offering or an admin
@@ -881,7 +896,7 @@ StuBase is actively under development. The following table reflects the current 
 | Enrollment trends, grade distribution, and admin dashboard KPI integration | Implemented |
 | Academic KPI report exports (PDF and XLSX) | Implemented |
 | Assessment participation rosters and explicit states | Implemented |
-| Enrollment lifecycle history | Pending |
+| Enrollment lifecycle history | Implemented; existing records are not backfilled |
 | At-risk insights and ML prediction | Pending; requires validated historical outcomes |
 | Docker, background jobs, health checks, and production infrastructure | Pending |
 | Automated pytest suite and reusable fixtures | Deferred until feature development is complete |
@@ -916,8 +931,9 @@ Remaining work is planned in these phases:
 1. **Analytics data readiness:** Keep published course grades as the source for
    official pass-rate and GPA metrics; that contract is frozen. Continue
    populating dated class sessions and finalized participation rosters so the
-   corresponding at-risk indicators have usable evidence. Add enrollment
-   lifecycle history before reporting retention or dropout outcomes.
+   corresponding at-risk indicators have usable evidence. Populate and
+   validate complete lifecycle histories before reporting retention or
+   dropout outcomes; legacy enrollment histories are incomplete.
 2. **Analytics and reporting:** The deterministic KPI API now includes
    enrollment trends, grade distributions, and optional term-scoped metrics on
    the admin dashboard, with scoped PDF and XLSX exports. The admin API also

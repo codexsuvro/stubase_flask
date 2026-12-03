@@ -5,6 +5,7 @@ from app.models.student import Student
 from app.models.faculty import Faculty
 from app.models.course import Course
 from app.models.enrollment import Enrollment
+from app.models.enrollment_status_history import EnrollmentStatusHistory
 from app.models.attendance import Attendance
 from app.models.token_blocklist import TokenBlocklist
 from app.models.assessment import Assessment
