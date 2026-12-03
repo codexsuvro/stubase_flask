@@ -599,6 +599,15 @@ meeting; they are excluded from class-meeting KPIs.
 | POST | `/timetable/sessions/{session_id}/cancel` | Cancel a scheduled meeting without deleting its record |
 | POST | `/attendance` | Record attendance against a held `class_session_id` (legacy date-only records remain supported) |
 | GET | `/analytics/kpis/academic` | Get term/year and department-scoped academic KPIs |
+| GET | `/analytics/reports/academic.pdf` | Download scoped academic KPIs as PDF |
+| GET | `/analytics/reports/academic.xlsx` | Download scoped academic KPIs as an XLSX workbook |
+
+Both export endpoints are ADMIN-only and accept the same optional
+`academic_year_id`, `semester_id`, and `department_id` filters as the KPI
+endpoint. Downloads are generated from the same deterministic KPI service,
+include scope, generation time, and methodology, and are marked `no-store`.
+PDF generation uses the existing ReportLab dependency. XLSX generation uses
+the `openpyxl` dependency included in `requirements.txt`.
 
 ### Scholarships and Concessions
 
@@ -849,6 +858,7 @@ StuBase is actively under development. The following table reflects the current 
 | Payment gateway integration | Later; sandbox only |
 | Period-scoped academic KPIs and class-meeting attendance | Implemented |
 | Enrollment trends, grade distribution, and admin dashboard KPI integration | Implemented |
+| Academic KPI report exports (PDF and XLSX) | Implemented |
 | Assessment participation states and enrollment lifecycle history | Pending |
 | At-risk insights and ML prediction | Pending; requires validated historical outcomes |
 | Docker, background jobs, health checks, and production infrastructure | Pending |
@@ -888,9 +898,10 @@ Remaining work is planned in these phases:
    reporting missed assessments, retention, or dropout outcomes.
 2. **Analytics and reporting:** The deterministic KPI API now includes
    enrollment trends, grade distributions, and optional term-scoped metrics on
-   the admin dashboard. Next, add Excel/PDF exports, then explainable
-   rules-based at-risk indicators. Consider dropout-risk ML only after
-   validated historical outcomes exist; any optional LLM explainer must
+   the admin dashboard, with scoped PDF and XLSX exports. Next, add explicit
+   assessment participation states before using missed assessments in
+   explainable rules-based at-risk indicators. Consider dropout-risk ML only
+   after validated historical outcomes exist; any optional LLM explainer must
    receive sanitized aggregates and must not calculate KPI values.
 3. **Production readiness:** Docker Compose, health/readiness endpoints,
    Redis/Celery, caching, rate limiting, structured logging/request IDs, Sentry,
