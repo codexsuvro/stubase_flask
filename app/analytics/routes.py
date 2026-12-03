@@ -1,3 +1,4 @@
+from flask import send_file
 from flask.views import MethodView
 from flask_smorest import Blueprint, abort
 
@@ -6,7 +7,10 @@ from app.analytics.schemas import (
     AcademicKpiQuerySchema,
     AcademicKpiResponseSchema,
 )
-from app.analytics.service import get_academic_kpi_overview
+from app.analytics.service import (
+    export_academic_kpi_report,
+    get_academic_kpi_overview,
+)
 from app.auth.permissions import role_required
 
 
@@ -16,6 +20,40 @@ blp = Blueprint(
     url_prefix="/analytics",
     description="Period-scoped academic analytics and institutional KPIs.",
 )
+
+
+def _academic_kpi_export(query, output_format):
+    try:
+        report, export_file = export_academic_kpi_report(
+            output_format=output_format,
+            academic_year_id=query.get("academic_year_id"),
+            semester_id=query.get("semester_id"),
+            department_id=query.get("department_id"),
+        )
+    except KpiPeriodError as exc:
+        abort(422, message=str(exc))
+
+    extension, mimetype = {
+        "pdf": ("pdf", "application/pdf"),
+        "xlsx": (
+            "xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ),
+    }[output_format]
+    filename = (
+        "academic-kpi-report-"
+        f"{report['generated_at'].strftime('%Y%m%dT%H%M%SZ')}.{extension}"
+    )
+    response = send_file(
+        export_file,
+        mimetype=mimetype,
+        as_attachment=True,
+        download_name=filename,
+        max_age=0,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @blp.route("/kpis/academic")
@@ -42,3 +80,57 @@ class AcademicKpiOverviewResource(MethodView):
             )
         except KpiPeriodError as exc:
             abort(422, message=str(exc))
+
+
+@blp.route("/reports/academic.pdf")
+class AcademicKpiPdfExportResource(MethodView):
+    @blp.doc(
+        summary="Download academic KPI report as PDF",
+        description=(
+            "Downloads an administrator-only PDF with the selected KPI "
+            "scope, deterministic metrics, intake trend, grade distribution, "
+            "generation time, and methodology."
+        ),
+        responses={
+            200: {
+                "description": "Generated PDF attachment.",
+                "content": {
+                    "application/pdf": {
+                        "schema": {"type": "string", "format": "binary"}
+                    }
+                },
+            }
+        },
+        security=[{"bearerAuth": []}],
+    )
+    @blp.arguments(AcademicKpiQuerySchema, location="query")
+    @role_required("ADMIN")
+    def get(self, query):
+        return _academic_kpi_export(query, "pdf")
+
+
+@blp.route("/reports/academic.xlsx")
+class AcademicKpiXlsxExportResource(MethodView):
+    @blp.doc(
+        summary="Download academic KPI report as Excel",
+        description=(
+            "Downloads an administrator-only XLSX workbook with summary, "
+            "monthly enrollment, grade distribution, semester enrollment, "
+            "scope, and methodology sheets."
+        ),
+        responses={
+            200: {
+                "description": "Generated XLSX workbook attachment.",
+                "content": {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                        "schema": {"type": "string", "format": "binary"}
+                    }
+                },
+            }
+        },
+        security=[{"bearerAuth": []}],
+    )
+    @blp.arguments(AcademicKpiQuerySchema, location="query")
+    @role_required("ADMIN")
+    def get(self, query):
+        return _academic_kpi_export(query, "xlsx")
