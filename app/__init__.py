@@ -57,6 +57,7 @@ def create_app():
 
     from app.auth.routes import blp as auth_blueprint
     from app.users.routes import blp as users_blueprint
+    from app.student_lifecycle.routes import blp as student_lifecycle_blueprint
     from app.departments.routes import blp as departments_blueprint
     from app.courses.routes import blp as courses_blueprint
     from app.enrollments.routes import blp as enrollments_blueprint
@@ -82,6 +83,7 @@ def create_app():
     
     api.register_blueprint(auth_blueprint)
     api.register_blueprint(users_blueprint)
+    api.register_blueprint(student_lifecycle_blueprint)
     api.register_blueprint(departments_blueprint)
     api.register_blueprint(courses_blueprint)
     api.register_blueprint(enrollments_blueprint)

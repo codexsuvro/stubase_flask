@@ -8,6 +8,9 @@ from app.models.course_offering import CourseOffering
 from app.models.enrollment import Enrollment
 from app.models.enrollment_status_history import EnrollmentStatusHistory
 from app.models.course_waitlist import CourseWaitlist
+from app.student_lifecycle.service import (
+    is_student_eligible_for_enrollment,
+)
 
 from app.waitlists.repository import (
     get_waitlist_entry,
@@ -107,6 +110,10 @@ def join_waitlist(user_id, offering_id):
     if student.department_id != offering.course.department_id:
         raise InvalidWaitlistOperationError(
             "Student and course must belong to the same department."
+        )
+    if not is_student_eligible_for_enrollment(student):
+        raise InvalidWaitlistOperationError(
+            "Only students with ACTIVE institutional status can join a waitlist."
         )
 
     existing_enrollment = db.session.scalar(
@@ -291,6 +298,11 @@ def promote_next_student(offering_id, actor_user_id):
         )
 
     for entry in waiting_entries:
+
+        student = db.session.get(Student, entry.student_id)
+        if not is_student_eligible_for_enrollment(student):
+            entry.status = "INELIGIBLE"
+            continue
 
         try:
             validate_student_prerequisites(

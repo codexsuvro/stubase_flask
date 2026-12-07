@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, case, func, select, union
+from sqlalchemy import and_, case, func, or_, select, union
 
 from app.analytics.repository import _offering_scope, _resolve_scope
 from app.attendance.constants import DEFAULT_MINIMUM_ATTENDANCE_PERCENTAGE
@@ -24,6 +24,20 @@ def _count(statement):
     return db.session.scalar(
         select(func.count()).select_from(statement.subquery())
     ) or 0
+
+
+def _is_institutionally_eligible(student_id):
+    return (
+        select(Student.id)
+        .where(
+            Student.id == student_id,
+            or_(
+                Student.institutional_status.is_(None),
+                Student.institutional_status == "ACTIVE",
+            ),
+        )
+        .exists()
+    )
 
 
 def get_at_risk_student_insights(
@@ -80,6 +94,7 @@ def get_at_risk_student_insights(
             ClassSession.attendance_finalized.is_(True),
             Enrollment.offering_id == ClassSession.offering_id,
             Enrollment.status == "ENROLLED",
+            _is_institutionally_eligible(Enrollment.student_id),
         )
         .group_by(Enrollment.student_id, Enrollment.id)
         .cte("risk_attendance_by_enrollment")
@@ -92,6 +107,9 @@ def get_at_risk_student_insights(
             attendance_by_enrollment.c.attended_meetings * 100
             < attendance_by_enrollment.c.expected_meetings
             * DEFAULT_MINIMUM_ATTENDANCE_PERCENTAGE,
+            _is_institutionally_eligible(
+                attendance_by_enrollment.c.student_id
+            ),
         )
         .distinct()
     )
@@ -105,6 +123,7 @@ def get_at_risk_student_insights(
             Enrollment.status == "ENROLLED",
             CourseGrade.publication_status == "PUBLISHED",
             CourseGrade.result_status == "FAIL",
+            _is_institutionally_eligible(Enrollment.student_id),
         )
         .distinct()
     )
@@ -131,6 +150,7 @@ def get_at_risk_student_insights(
             Enrollment.status == "ENROLLED",
             AssessmentParticipationRoster.finalized_at.is_not(None),
             AssessmentParticipation.status == "ABSENT",
+            _is_institutionally_eligible(Enrollment.student_id),
         )
         .distinct()
     )
@@ -155,6 +175,7 @@ def get_at_risk_student_insights(
             Assignment.due_at <= generated_at,
             Enrollment.status == "ENROLLED",
             AssignmentSubmission.id.is_(None),
+            _is_institutionally_eligible(Enrollment.student_id),
         )
         .distinct()
     )
@@ -178,12 +199,14 @@ def get_at_risk_student_insights(
         select(func.count(Enrollment.id)).where(
             Enrollment.offering_id.in_(offering_ids),
             Enrollment.status == "ENROLLED",
+            _is_institutionally_eligible(Enrollment.student_id),
         )
     ) or 0
     active_student_count = db.session.scalar(
         select(func.count(func.distinct(Enrollment.student_id))).where(
             Enrollment.offering_id.in_(offering_ids),
             Enrollment.status == "ENROLLED",
+            _is_institutionally_eligible(Enrollment.student_id),
         )
     ) or 0
     finalized_session_count = db.session.scalar(
@@ -201,6 +224,7 @@ def get_at_risk_student_insights(
             Enrollment.offering_id.in_(offering_ids),
             Enrollment.status == "ENROLLED",
             CourseGrade.publication_status == "PUBLISHED",
+            _is_institutionally_eligible(Enrollment.student_id),
         )
     ) or 0
     finalized_roster_count = db.session.scalar(
@@ -494,7 +518,7 @@ def get_at_risk_student_insights(
         "students": list(students.values()),
         "methodology": [
             "Indicators are staff-review prompts, not a prediction, diagnosis, or definitive judgment; no combined risk score is calculated.",
-            "Only students with a current ENROLLED record in the selected offering scope are evaluated.",
+            "Only institutionally ACTIVE students and legacy students with unknown status are evaluated when they have a current ENROLLED record in the selected offering scope.",
             "Low attendance means a rate below 75% in finalized held class-session registers for an offering; legacy date-only attendance is excluded.",
             "Published FAIL course grades are evidence; draft, unpublished, and INCOMPLETE grades do not trigger this indicator.",
             "An absent assessment indicator requires ABSENT in a finalized roster; PENDING and EXCUSED never count as absence.",

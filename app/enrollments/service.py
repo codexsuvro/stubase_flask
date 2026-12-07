@@ -7,6 +7,9 @@ from app.models.student import Student
 from app.models.enrollment import Enrollment
 from app.models.enrollment_status_history import EnrollmentStatusHistory
 from app.models.course_offering import CourseOffering
+from app.student_lifecycle.service import (
+    is_student_eligible_for_enrollment,
+)
 from app.enrollments.repository import (
     create_enrollment as save_enrollment,
     get_enrollment_by_unique_fields,
@@ -54,6 +57,10 @@ def create_enrollment(data, actor_user_id):
     if student is None:
         raise StudentNotFoundError(
             "Student not found."
+        )
+    if not is_student_eligible_for_enrollment(student):
+        raise InvalidEnrollmentError(
+            "Only students with ACTIVE institutional status can enroll."
         )
 
     # Lock the offering row before validating capacity.

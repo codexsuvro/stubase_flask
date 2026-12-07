@@ -1,4 +1,5 @@
 from flask.views import MethodView
+from flask_jwt_extended import get_jwt_identity
 from flask_smorest import Blueprint, abort
 from app.auth.permissions import role_required
 from app.users.schemas import (
@@ -40,7 +41,10 @@ class UserCollectionResource(MethodView):
     @role_required("ADMIN")
     def post(self, data):
         try:
-            return create_user_account(data)
+            return create_user_account(
+                data,
+                actor_user_id=get_jwt_identity(),
+            )
         except UserAlreadyExistsError as exc:
             abort(409, message=str(exc))
         except InvalidRoleError as exc:
