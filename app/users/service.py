@@ -1,9 +1,12 @@
+from datetime import UTC, datetime
+
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models.user import User
 from app.models.faculty import Faculty
 from app.models.student import Student
+from app.models.student_lifecycle_event import StudentLifecycleEvent
 from app.models.role import Role
 from app.users.repository import (
     get_role_by_name,
@@ -35,7 +38,7 @@ class LastActiveAdminError(Exception):
     pass
 
 
-def create_user_account(data: dict) -> User:
+def create_user_account(data: dict, actor_user_id) -> User:
     username = data["username"].strip()
     email = data["email"].strip().lower()
     role_name = data["role"].strip().upper()
@@ -94,6 +97,7 @@ def create_user_account(data: dict) -> User:
             db.session.add(faculty)
 
         else:
+            effective_at = datetime.now(UTC)
             student = Student(
                 student_id=profile_data["student_id"],
                 first_name=profile_data["first_name"],
@@ -104,8 +108,23 @@ def create_user_account(data: dict) -> User:
                 admission_date=profile_data["admission_date"],
                 department_id=profile_data["department_id"],
                 user_id=user.id,
+                institutional_status="ACTIVE",
             )
             db.session.add(student)
+            db.session.flush()
+            db.session.add(
+                StudentLifecycleEvent(
+                    student_id=student.id,
+                    previous_status=None,
+                    new_status="ACTIVE",
+                    effective_at=effective_at,
+                    changed_by_user_id=actor_user_id,
+                    reason=(
+                        "Student profile created; institutional status "
+                        "tracking begins."
+                    ),
+                )
+            )
 
         db.session.commit()
         return user

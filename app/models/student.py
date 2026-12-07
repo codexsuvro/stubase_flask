@@ -6,6 +6,16 @@ class Student(UUIDMixin, BaseModel):
 
     __tablename__ = "students"
 
+    __table_args__ = (
+        db.CheckConstraint(
+            "institutional_status IS NULL OR "
+            "institutional_status IN "
+            "('ACTIVE', 'LEAVE_OF_ABSENCE', 'WITHDRAWN', "
+            "'DISMISSED', 'GRADUATED', 'TRANSFERRED')",
+            name="ck_student_institutional_status",
+        ),
+    )
+
     student_id = db.Column(
         db.String(20),
         unique=True,
@@ -42,6 +52,11 @@ class Student(UUIDMixin, BaseModel):
         nullable=False,
     )
 
+    institutional_status = db.Column(
+        db.String(30),
+        nullable=True,
+    )
+
     department_id = db.Column(
         db.UUID(as_uuid=True),
         db.ForeignKey("departments.id"),
@@ -72,6 +87,13 @@ class Student(UUIDMixin, BaseModel):
         back_populates="student",
         lazy="selectin",
         cascade="all, delete-orphan",
+    )
+
+    lifecycle_events = db.relationship(
+        "StudentLifecycleEvent",
+        back_populates="student",
+        lazy="selectin",
+        order_by="StudentLifecycleEvent.effective_at",
     )
     
     def __repr__(self):

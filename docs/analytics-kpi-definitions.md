@@ -103,6 +103,36 @@ and an empty population returns an empty list.
   judgments, or validated dropout predictions. The API does not calculate a
   combined score. Dropout-risk ML remains deferred until historical outcomes
   are suitable for time-separated validation and fairness/calibration checks.
+- At-risk insights evaluate current course enrollments for institutionally
+  `ACTIVE` students. Legacy students whose institutional status is unknown are
+  retained for compatibility; known non-active statuses are excluded.
+
+## Student-level outcome tracking and ML readiness
+
+- Institutional student lifecycle status is distinct from course enrollment
+  status and user-account activation. Status values are `ACTIVE`,
+  `LEAVE_OF_ABSENCE`, `WITHDRAWN`, `DISMISSED`, `GRADUATED`, and `TRANSFERRED`.
+- New student profiles start an auditable status timeline. Existing profiles
+  remain unknown until an official status is recorded; no historical status or
+  outcome is inferred from course enrollments, grades, account activation, or
+  missing activity.
+- Status events record the actor, effective timestamp, and reason. Tracking
+  coverage begins at the first event; events are not backfilled by migration.
+  Course-level enrollment transitions remain separate and are not changed
+  automatically by an institutional status event.
+- The proposed ML target is an official `WITHDRAWN` event during the next
+  academic term after an observation cutoff. A negative example requires
+  verified continued student enrollment through that horizon. `GRADUATED`,
+  `DISMISSED`, `TRANSFERRED`, approved leave, and incomplete observation
+  windows are separate or censored outcomes, not automatically negative
+  examples.
+- Do not train or claim predictive validity until the active academic calendar
+  is corrected, the outcome definition is institutionally verified, and enough
+  real student histories exist for time-separated validation and calibration.
+  Synthetic records may exercise code paths in an isolated development
+  environment only; they are not training evidence for institutional decisions.
+- Ollama/Qwen is not the source of labels, features, scores, or decisions.
+  If a future explainer is enabled, it may summarize sanitized aggregates only.
 
 ## Metrics intentionally not reported yet
 

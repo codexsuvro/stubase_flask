@@ -628,6 +628,33 @@ order and reports whether the original enrollment event is known. Existing
 records are intentionally not backfilled; an incomplete history must not be
 treated as a complete historical cohort.
 
+### Institutional student lifecycle and outcome tracking
+
+Student-level institutional status is separate from course enrollment status
+and user-account activation. Student statuses can be `ACTIVE`,
+`LEAVE_OF_ABSENCE`, `WITHDRAWN`, `DISMISSED`, `GRADUATED`, or `TRANSFERRED`.
+New student profiles begin forward-only `ACTIVE` tracking. Existing student
+profiles remain unknown until an administrator records an official status;
+the migration does not infer or backfill outcomes. Status changes require an
+actor, effective timestamp, and reason.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/students/{student_id}/lifecycle` | Read official status and its recorded history |
+| PATCH | `/students/{student_id}/status` | Record an administrator-approved status event |
+
+These events do not automatically change course enrollments. That distinction
+preserves the separate academic record and requires administrators to record
+course withdrawal or completion through its own lifecycle.
+
+The proposed dropout-model target is an official student-level `WITHDRAWN`
+event in the next academic term; `GRADUATED`, `DISMISSED`, `TRANSFERRED`, and
+approved leave are distinct outcomes, not interchangeable dropout labels.
+Training remains deferred until the period calendar is trustworthy and enough
+real, point-in-time student outcome history exists. Synthetic data may validate
+the pipeline in an isolated development environment, but must not be mixed into
+institutional records or used as evidence of model quality.
+
 Assessment rosters snapshot students currently enrolled in the offering and
 start each entry as `PENDING`. Faculty assigned to the offering or an admin
 can record `ATTENDED`, `ABSENT`, or `EXCUSED` on or after the assessment date.
@@ -897,7 +924,9 @@ StuBase is actively under development. The following table reflects the current 
 | Academic KPI report exports (PDF and XLSX) | Implemented |
 | Assessment participation rosters and explicit states | Implemented |
 | Enrollment lifecycle history | Implemented; existing records are not backfilled |
-| At-risk insights and ML prediction | Pending; requires validated historical outcomes |
+| Institutional student lifecycle and outcome tracking | Implemented; legacy status is unknown until recorded |
+| At-risk insights | Implemented; requires reliable attendance and assessment coverage |
+| Dropout-risk ML prediction | Deferred until verified, multi-term student outcomes support validation |
 | Docker, background jobs, health checks, and production infrastructure | Pending |
 | Automated pytest suite and reusable fixtures | Deferred until feature development is complete |
 | CI/CD, observability, load testing, and deployment | Pending |
@@ -931,15 +960,17 @@ Remaining work is planned in these phases:
 1. **Analytics data readiness:** Keep published course grades as the source for
    official pass-rate and GPA metrics; that contract is frozen. Continue
    populating dated class sessions and finalized participation rosters so the
-   corresponding at-risk indicators have usable evidence. Populate and
-   validate complete lifecycle histories before reporting retention or
-   dropout outcomes; legacy enrollment histories are incomplete.
+   corresponding at-risk indicators have usable evidence. Record official
+   student-level lifecycle outcomes prospectively and resolve the academic
+   period/date mismatch before defining validated retention or dropout labels.
+   Course enrollment history is not a substitute for institutional outcomes.
 2. **Analytics and reporting:** The deterministic KPI API now includes
    enrollment trends, grade distributions, and optional term-scoped metrics on
    the admin dashboard, with scoped PDF and XLSX exports. The admin API also
-   provides paginated, explainable at-risk indicators. Consider dropout-risk ML
-   only after validated historical outcomes exist; any optional LLM explainer
-   must receive sanitized aggregates and must not calculate KPI values.
+   provides paginated, explainable at-risk indicators. Train dropout-risk ML
+   only after verified multi-term outcomes support time-separated validation;
+   any optional LLM explainer must receive sanitized aggregates and must not
+   calculate KPI values.
 3. **Production readiness:** Docker Compose, health/readiness endpoints,
    Redis/Celery, caching, rate limiting, structured logging/request IDs, Sentry,
    and Prometheus. Reuse the existing Cloudflare R2 integration for file storage.
