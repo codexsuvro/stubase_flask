@@ -670,7 +670,10 @@ returns students with at least one evidence-backed indicator: attendance below
 published assignment past its deadline. It returns evidence and source-data
 coverage, not a combined score or dropout prediction. Legacy date-only
 attendance, unpublished grades, pending/excused participation states, and
-unpublished or not-yet-due assignments do not trigger indicators.
+unpublished or not-yet-due assignments do not trigger indicators. Assignment
+eligibility uses the latest recorded enrollment status at its deadline;
+enrollment/deadline pairs without recorded history are excluded rather than
+inferred from current status.
 
 ### Scholarships and Concessions
 
@@ -727,6 +730,12 @@ Once the application is running, access:
 | Swagger UI | http://localhost:5000/swagger-ui |
 | OpenAPI Specification | http://localhost:5000/openapi.json |
 | API Base URL | http://localhost:5000 |
+| Liveness probe | http://localhost:5000/health |
+| Readiness probe | http://localhost:5000/ready |
+
+`/health` confirms that the Flask process responds. `/ready` checks PostgreSQL
+connectivity and returns HTTP 503 when the database is unavailable. These
+unauthenticated probes expose no application or student data.
 
 Swagger UI allows developers to:
 
@@ -925,9 +934,11 @@ StuBase is actively under development. The following table reflects the current 
 | Assessment participation rosters and explicit states | Implemented |
 | Enrollment lifecycle history | Implemented; existing records are not backfilled |
 | Institutional student lifecycle and outcome tracking | Implemented; legacy status is unknown until recorded |
+| Analytics data-readiness report | Implemented; read-only calendar findings and aggregate source coverage |
 | At-risk insights | Implemented; requires reliable attendance and assessment coverage |
 | Dropout-risk ML prediction | Deferred until verified, multi-term student outcomes support validation |
-| Docker, background jobs, health checks, and production infrastructure | Pending |
+| `/health` and `/ready` probes | Implemented; readiness checks PostgreSQL connectivity |
+| Docker, background jobs, and remaining production infrastructure | Pending |
 | Automated pytest suite and reusable fixtures | Deferred until feature development is complete |
 | CI/CD, observability, load testing, and deployment | Pending |
 
@@ -961,9 +972,12 @@ Remaining work is planned in these phases:
    official pass-rate and GPA metrics; that contract is frozen. Continue
    populating dated class sessions and finalized participation rosters so the
    corresponding at-risk indicators have usable evidence. Record official
-   student-level lifecycle outcomes prospectively and resolve the academic
-   period/date mismatch before defining validated retention or dropout labels.
-   Course enrollment history is not a substitute for institutional outcomes.
+   student-level lifecycle outcomes prospectively. Use the read-only
+   `/analytics/readiness` report to distinguish operational calendar status
+   from instructional date phase. Future `ACTIVE` periods are allowed for
+   preparation; future `COMPLETED` periods are errors, and only empty future
+   semesters may be safely returned to `PLANNED`. Course enrollment history
+   is not a substitute for institutional outcomes.
 2. **Analytics and reporting:** The deterministic KPI API now includes
    enrollment trends, grade distributions, and optional term-scoped metrics on
    the admin dashboard, with scoped PDF and XLSX exports. The admin API also
@@ -971,9 +985,10 @@ Remaining work is planned in these phases:
    only after verified multi-term outcomes support time-separated validation;
    any optional LLM explainer must receive sanitized aggregates and must not
    calculate KPI values.
-3. **Production readiness:** Docker Compose, health/readiness endpoints,
-   Redis/Celery, caching, rate limiting, structured logging/request IDs, Sentry,
-   and Prometheus. Reuse the existing Cloudflare R2 integration for file storage.
+3. **Production readiness:** Docker Compose, Redis/Celery, caching, rate
+   limiting, structured logging/request IDs, Sentry, and Prometheus. Reuse the
+   existing Cloudflare R2 integration for file storage. Liveness and database
+   readiness probes are implemented.
 4. **Quality and delivery:** Defer persistent pytest files and reusable fixtures
    until feature development is complete; use manual API validation in the
    meantime. Then build regression coverage, improve coverage, add

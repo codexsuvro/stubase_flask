@@ -123,6 +123,7 @@ class AtRiskDataCoverageSchema(Schema):
     published_course_grades = fields.Integer()
     finalized_assessment_rosters = fields.Integer()
     overdue_published_assignments = fields.Integer()
+    deadline_eligible_assignment_enrollments = fields.Integer()
 
 
 class AtRiskEvidenceSchema(Schema):
@@ -177,4 +178,86 @@ class AtRiskInsightsResponseSchema(Schema):
     data_coverage = fields.Nested(AtRiskDataCoverageSchema)
     pagination = fields.Nested(AtRiskPaginationSchema)
     students = fields.List(fields.Nested(AtRiskStudentSchema))
+    methodology = fields.List(fields.String())
+
+
+class AnalyticsReadinessFindingSchema(Schema):
+    code = fields.String()
+    message = fields.String()
+    severity = fields.String(validate=validate.OneOf(["INFO", "ERROR"]))
+    academic_year_name = fields.String(allow_none=True)
+    semester_name = fields.String(allow_none=True)
+
+
+class AnalyticsReadinessSemesterSchema(Schema):
+    semester_name = fields.String()
+    semester_status = fields.String()
+    start_date = fields.Date()
+    end_date = fields.Date()
+    date_phase = fields.String(
+        validate=validate.OneOf(["NOT_STARTED", "IN_PROGRESS", "ENDED"])
+    )
+
+
+class AnalyticsReadinessPeriodSchema(Schema):
+    academic_year_name = fields.String()
+    academic_year_status = fields.String()
+    academic_year_start_date = fields.Date()
+    academic_year_end_date = fields.Date()
+    academic_year_date_phase = fields.String(
+        validate=validate.OneOf(["NOT_STARTED", "IN_PROGRESS", "ENDED"])
+    )
+    semesters = fields.List(
+        fields.Nested(AnalyticsReadinessSemesterSchema)
+    )
+
+
+class AnalyticsCalendarReadinessSchema(Schema):
+    as_of_date = fields.Date()
+    status = fields.String(
+        validate=validate.OneOf(
+            ["REVIEW_REQUIRED", "NO_KNOWN_MISMATCHES"]
+        )
+    )
+    periods = fields.List(
+        fields.Nested(AnalyticsReadinessPeriodSchema)
+    )
+    findings = fields.List(
+        fields.Nested(AnalyticsReadinessFindingSchema)
+    )
+
+
+class AnalyticsReadinessCoverageSchema(Schema):
+    academic_years = fields.Integer()
+    semesters = fields.Integer()
+    students = fields.Integer()
+    students_with_known_institutional_status = fields.Integer()
+    student_lifecycle_events = fields.Integer()
+    enrollments = fields.Integer()
+    enrollments_with_status_history = fields.Integer()
+    enrollments_with_initial_status_event = fields.Integer()
+    enrollment_status_events = fields.Integer()
+    class_sessions = fields.Integer()
+    finalized_held_class_sessions = fields.Integer()
+    held_unfinalized_class_sessions = fields.Integer()
+    past_scheduled_class_sessions = fields.Integer()
+    assessments = fields.Integer()
+    assessment_rosters = fields.Integer()
+    finalized_assessment_rosters = fields.Integer()
+    assessments_without_rosters = fields.Integer()
+    pending_entries_in_open_rosters = fields.Integer()
+    published_course_grades = fields.Integer()
+    draft_course_grades = fields.Integer()
+
+
+class AnalyticsReadinessDropoutMlSchema(Schema):
+    status = fields.String(validate=validate.OneOf(["DEFERRED"]))
+    reason = fields.String()
+
+
+class AnalyticsReadinessResponseSchema(Schema):
+    generated_at = fields.DateTime()
+    calendar = fields.Nested(AnalyticsCalendarReadinessSchema)
+    coverage = fields.Nested(AnalyticsReadinessCoverageSchema)
+    dropout_ml = fields.Nested(AnalyticsReadinessDropoutMlSchema)
     methodology = fields.List(fields.String())

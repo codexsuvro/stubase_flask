@@ -1,4 +1,4 @@
-from flask import Flask
+from flask import Flask, jsonify
 from app.config import Config
 from app.extensions import (
     db,
@@ -10,7 +10,8 @@ from app.extensions import (
 from app.seeds.seed import seed
 import click
 from datetime import UTC, datetime
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, text
+from sqlalchemy.exc import SQLAlchemyError
 
 def create_app():
     app = Flask(__name__)
@@ -106,6 +107,40 @@ def create_app():
     api.register_blueprint(scholarships_blueprint)
     api.register_blueprint(dues_blueprint)
     api.register_blueprint(analytics_blueprint)
+
+    @app.get("/health")
+    def health_check():
+        response = jsonify({"status": "ok"})
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/ready")
+    def readiness_check():
+        try:
+            db.session.execute(text("SELECT 1"))
+        except SQLAlchemyError as exc:
+            db.session.rollback()
+            app.logger.error(
+                "Database readiness check failed (%s).",
+                type(exc).__name__,
+            )
+            response = jsonify(
+                {
+                    "status": "not_ready",
+                    "checks": {"database": "unavailable"},
+                }
+            )
+            response.headers["Cache-Control"] = "no-store"
+            return response, 503
+
+        response = jsonify(
+            {
+                "status": "ready",
+                "checks": {"database": "ok"},
+            }
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
     
     app.cli.add_command(seed)
 

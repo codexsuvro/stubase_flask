@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, select
 
 from app.assignments.models import Assignment, AssignmentSubmission
 from app.extensions import db
@@ -11,6 +11,7 @@ from app.models.course import Course
 from app.models.course_grade import CourseGrade
 from app.models.course_offering import CourseOffering
 from app.models.enrollment import Enrollment
+from app.models.enrollment_status_history import EnrollmentStatusHistory
 from app.models.semester import Semester
 from app.models.student import Student
 from app.models.course_waitlist import CourseWaitlist
@@ -22,6 +23,23 @@ class KpiPeriodError(Exception):
 
 
 ZERO = Decimal("0")
+
+
+def _enrollment_status_at(enrollment_id, effective_at):
+    return (
+        select(EnrollmentStatusHistory.new_status)
+        .where(
+            EnrollmentStatusHistory.enrollment_id == enrollment_id,
+            EnrollmentStatusHistory.effective_at <= effective_at,
+        )
+        .order_by(
+            EnrollmentStatusHistory.effective_at.desc(),
+            EnrollmentStatusHistory.created_at.desc(),
+            EnrollmentStatusHistory.id.desc(),
+        )
+        .limit(1)
+        .scalar_subquery()
+    )
 
 
 def _resolve_scope(academic_year_id, semester_id):
@@ -328,31 +346,40 @@ def get_academic_kpis(
         )
     assignment_ids = [item.id for item in ended_assignments]
     eligible_submission_pairs = 0
-    assignment_enrollment_counts = {}
+    deadline_eligible_enrollments = None
     if assignment_ids:
-        assignment_enrollment_counts = {
-            row.offering_id: row.enrollment_count
-            for row in db.session.execute(
-                select(
-                    Enrollment.offering_id,
-                    func.count(Enrollment.id).label("enrollment_count"),
+        deadline_eligible_enrollments = (
+            select(
+                Assignment.id.label("assignment_id"),
+                Enrollment.id.label("enrollment_id"),
+                Enrollment.student_id.label("student_id"),
+            )
+            .select_from(Assignment)
+            .join(
+                Enrollment,
+                Enrollment.offering_id == Assignment.offering_id,
+            )
+            .where(
+                Assignment.id.in_(assignment_ids),
+                _enrollment_status_at(
+                    Enrollment.id,
+                    Assignment.due_at,
                 )
-                .where(
-                    Enrollment.offering_id.in_(
-                        {item.offering_id for item in ended_assignments}
-                    ),
-                    Enrollment.status == "ENROLLED",
+                == "ENROLLED",
+            )
+            .subquery("deadline_eligible_assignment_enrollments")
+        )
+        eligible_submission_pairs = (
+            db.session.scalar(
+                select(func.count()).select_from(
+                    deadline_eligible_enrollments
                 )
-                .group_by(Enrollment.offering_id)
-            ).all()
-        }
-        eligible_submission_pairs = sum(
-            assignment_enrollment_counts.get(item.offering_id, 0)
-            for item in ended_assignments
+            )
+            or 0
         )
     submitted_count = 0
     late_submission_count = 0
-    if assignment_ids:
+    if deadline_eligible_enrollments is not None:
         submission_rows = db.session.execute(
             select(
                 func.count(AssignmentSubmission.id),
@@ -366,18 +393,15 @@ def get_academic_kpis(
                     0,
                 ),
             )
+            .select_from(deadline_eligible_enrollments)
             .join(
-                Assignment,
-                Assignment.id == AssignmentSubmission.assignment_id,
-            )
-            .join(
-                Enrollment,
-                (Enrollment.offering_id == Assignment.offering_id)
-                & (Enrollment.student_id == AssignmentSubmission.student_id),
-            )
-            .where(
-                Assignment.id.in_(assignment_ids),
-                Enrollment.status == "ENROLLED",
+                AssignmentSubmission,
+                and_(
+                    AssignmentSubmission.assignment_id
+                    == deadline_eligible_enrollments.c.assignment_id,
+                    AssignmentSubmission.student_id
+                    == deadline_eligible_enrollments.c.student_id,
+                ),
             )
         ).one()
         submitted_count = int(submission_rows[0] or 0)
@@ -512,13 +536,13 @@ def get_academic_kpis(
         "enrollment_intake_by_month": enrollment_intake_by_month,
         "published_grade_distribution": published_grade_distribution,
         "methodology": [
-            "Enrollment and assignment denominators use records currently marked ENROLLED; historical enrollment lifecycle is not yet available.",
+            "Current enrollment headcounts use records marked ENROLLED now. Assignment denominators use the latest recorded enrollment status effective at each deadline; pairs without a status event by that time are excluded.",
             "Enrollment intake counts all enrollment records by UTC creation month for offerings in scope; it is gross intake, not historical active enrollment.",
             "Attendance uses held class sessions with finalized registers and the enrollment snapshot captured when the session was marked held.",
             "Legacy date-only attendance is retained but excluded from class-meeting attendance rates.",
             "Course outcomes use published grades only; INCOMPLETE is reported separately and excluded from pass-rate and GPA denominators.",
             "Grade distribution includes published PASS and FAIL grades with a non-null letter grade; INCOMPLETE grades are excluded from letter-grade buckets.",
             "Term GPA is credit-weighted across published PASS and FAIL grades; repeat attempts are counted as separate enrollments.",
-            "Assignment denominators include current enrolled students for published assignments whose deadlines have passed; missing means no submission record.",
+            "Assignment denominators include enrollment/student pairs recorded as ENROLLED at the deadline for published assignments whose deadlines have passed; missing means no submission for an eligible pair.",
         ],
     }
