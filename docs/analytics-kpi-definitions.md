@@ -131,9 +131,10 @@ and an empty population returns an empty list.
   `DISMISSED`, `TRANSFERRED`, approved leave, and incomplete observation
   windows are separate or censored outcomes, not automatically negative
   examples.
-- Do not train or claim predictive validity until the active academic calendar
-  is corrected, the outcome definition is institutionally verified, and enough
-  real student histories exist for time-separated validation and calibration.
+- Do not train or claim predictive validity until the reporting period is
+  institutionally verified against the academic calendar, the outcome
+  definition is institutionally verified, and enough real student histories
+  exist for time-separated validation and calibration.
   Synthetic records may exercise code paths in an isolated development
   environment only; they are not training evidence for institutional decisions.
 - Ollama/Qwen is not the source of labels, features, scores, or decisions.
@@ -145,10 +146,18 @@ and an empty population returns an empty list.
   institution-wide summary of academic-calendar dates/statuses and source
   coverage for student and enrollment lifecycle events, class sessions,
   assessment rosters, and course grades.
-- Calendar findings call out conditions such as an `ACTIVE` year or semester
-  whose date range does not include today, or a `PLANNED` period whose start
-  date has arrived. Findings require administrator review; the endpoint does
-  not guess whether the dates or status are wrong and never changes them.
+- Calendar status is operational: `ACTIVE` means the year or semester is
+  enabled for workflows such as offering and enrollment management. It does
+  not by itself mean instruction has started. The report therefore provides
+  date phase (`NOT_STARTED`, `IN_PROGRESS`, or `ENDED`) separately and does
+  not flag a future `ACTIVE` period as an error.
+- A `PLANNED` period whose start date has arrived is reported as informational,
+  since it may be intentionally held closed. A `COMPLETED` period whose end
+  date is still in the future is an error requiring correction. Findings do
+  not otherwise infer which date or status is correct.
+- A future `COMPLETED` semester can be corrected to `PLANNED` only when it has
+  no linked database records. Completed semesters with linked records remain
+  terminal; the readiness report itself never changes calendar data.
 - Coverage values are raw row counts. A missing roster, unfinalized register,
   draft grade, or zero lifecycle-event count is not interpreted as evidence
   that a student did not participate or leave.

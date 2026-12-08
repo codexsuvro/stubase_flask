@@ -184,6 +184,7 @@ class AtRiskInsightsResponseSchema(Schema):
 class AnalyticsReadinessFindingSchema(Schema):
     code = fields.String()
     message = fields.String()
+    severity = fields.String(validate=validate.OneOf(["INFO", "ERROR"]))
     academic_year_name = fields.String(allow_none=True)
     semester_name = fields.String(allow_none=True)
 
@@ -193,6 +194,9 @@ class AnalyticsReadinessSemesterSchema(Schema):
     semester_status = fields.String()
     start_date = fields.Date()
     end_date = fields.Date()
+    date_phase = fields.String(
+        validate=validate.OneOf(["NOT_STARTED", "IN_PROGRESS", "ENDED"])
+    )
 
 
 class AnalyticsReadinessPeriodSchema(Schema):
@@ -200,6 +204,9 @@ class AnalyticsReadinessPeriodSchema(Schema):
     academic_year_status = fields.String()
     academic_year_start_date = fields.Date()
     academic_year_end_date = fields.Date()
+    academic_year_date_phase = fields.String(
+        validate=validate.OneOf(["NOT_STARTED", "IN_PROGRESS", "ENDED"])
+    )
     semesters = fields.List(
         fields.Nested(AnalyticsReadinessSemesterSchema)
     )

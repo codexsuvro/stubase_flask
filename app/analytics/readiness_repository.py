@@ -22,6 +22,14 @@ def _count(statement):
     return db.session.scalar(statement) or 0
 
 
+def _date_phase(start_date, end_date, today):
+    if today < start_date:
+        return "NOT_STARTED"
+    if today > end_date:
+        return "ENDED"
+    return "IN_PROGRESS"
+
+
 def _calendar_readiness(today):
     academic_years = db.session.scalars(
         select(AcademicYear).order_by(
@@ -45,6 +53,7 @@ def _calendar_readiness(today):
                     "More than one academic year is marked ACTIVE; confirm "
                     "the authoritative year before term-based reporting."
                 ),
+                "severity": "ERROR",
                 "academic_year_name": None,
                 "semester_name": None,
             }
@@ -61,12 +70,22 @@ def _calendar_readiness(today):
                 "academic_year_status": academic_year.status,
                 "academic_year_start_date": academic_year.start_date,
                 "academic_year_end_date": academic_year.end_date,
+                "academic_year_date_phase": _date_phase(
+                    academic_year.start_date,
+                    academic_year.end_date,
+                    today,
+                ),
                 "semesters": [
                     {
                         "semester_name": semester.semester_name,
                         "semester_status": semester.status,
                         "start_date": semester.start_date,
                         "end_date": semester.end_date,
+                        "date_phase": _date_phase(
+                            semester.start_date,
+                            semester.end_date,
+                            today,
+                        ),
                     }
                     for semester in semesters
                 ],
@@ -74,28 +93,6 @@ def _calendar_readiness(today):
         )
 
         if (
-            academic_year.status == "ACTIVE"
-            and not (
-                academic_year.start_date
-                <= today
-                <= academic_year.end_date
-            )
-        ):
-            findings.append(
-                {
-                    "code": "ACTIVE_ACADEMIC_YEAR_OUTSIDE_DATE_RANGE",
-                    "message": (
-                        f"Academic year {academic_year.name} is ACTIVE, "
-                        f"but today ({today.isoformat()}) is outside its "
-                        f"date range "
-                        f"({academic_year.start_date.isoformat()} to "
-                        f"{academic_year.end_date.isoformat()})."
-                    ),
-                    "academic_year_name": academic_year.name,
-                    "semester_name": None,
-                }
-            )
-        elif (
             academic_year.status == "PLANNED"
             and academic_year.start_date <= today
         ):
@@ -108,6 +105,25 @@ def _calendar_readiness(today):
                         f"({academic_year.start_date.isoformat()} to "
                         f"{academic_year.end_date.isoformat()})."
                     ),
+                    "severity": "INFO",
+                    "academic_year_name": academic_year.name,
+                    "semester_name": None,
+                }
+            )
+        elif (
+            academic_year.status == "COMPLETED"
+            and academic_year.end_date > today
+        ):
+            findings.append(
+                {
+                    "code": "COMPLETED_ACADEMIC_YEAR_BEFORE_END_DATE",
+                    "message": (
+                        f"Academic year {academic_year.name} is COMPLETED, "
+                        f"but its end date "
+                        f"({academic_year.end_date.isoformat()}) is in the "
+                        "future."
+                    ),
+                    "severity": "ERROR",
                     "academic_year_name": academic_year.name,
                     "semester_name": None,
                 }
@@ -126,6 +142,7 @@ def _calendar_readiness(today):
                         f"Academic year {academic_year.name} has multiple "
                         "ACTIVE semesters."
                     ),
+                    "severity": "ERROR",
                     "academic_year_name": academic_year.name,
                     "semester_name": None,
                 }
@@ -144,24 +161,7 @@ def _calendar_readiness(today):
                             f"under academic year {academic_year.name}, "
                             f"which is {academic_year.status}."
                         ),
-                        "academic_year_name": academic_year.name,
-                        "semester_name": semester.semester_name,
-                    }
-                )
-            elif (
-                semester.status == "ACTIVE"
-                and not (semester.start_date <= today <= semester.end_date)
-            ):
-                findings.append(
-                    {
-                        "code": "ACTIVE_SEMESTER_OUTSIDE_DATE_RANGE",
-                        "message": (
-                            f"Semester {semester.semester_name} in "
-                            f"{academic_year.name} is ACTIVE, but today "
-                            f"({today.isoformat()}) is outside its date "
-                            f"range ({semester.start_date.isoformat()} to "
-                            f"{semester.end_date.isoformat()})."
-                        ),
+                        "severity": "ERROR",
                         "academic_year_name": academic_year.name,
                         "semester_name": semester.semester_name,
                     }
@@ -180,13 +180,36 @@ def _calendar_readiness(today):
                             f"({semester.start_date.isoformat()} to "
                             f"{semester.end_date.isoformat()})."
                         ),
+                        "severity": "INFO",
+                        "academic_year_name": academic_year.name,
+                        "semester_name": semester.semester_name,
+                    }
+                )
+            elif (
+                semester.status == "COMPLETED"
+                and semester.end_date > today
+            ):
+                findings.append(
+                    {
+                        "code": "COMPLETED_SEMESTER_BEFORE_END_DATE",
+                        "message": (
+                            f"Semester {semester.semester_name} in "
+                            f"{academic_year.name} is COMPLETED, but its "
+                            f"end date ({semester.end_date.isoformat()}) "
+                            "is in the future."
+                        ),
+                        "severity": "ERROR",
                         "academic_year_name": academic_year.name,
                         "semester_name": semester.semester_name,
                     }
                 )
 
     return {
-        "status": "REVIEW_REQUIRED" if findings else "NO_KNOWN_MISMATCHES",
+        "status": (
+            "REVIEW_REQUIRED"
+            if any(finding["severity"] == "ERROR" for finding in findings)
+            else "NO_KNOWN_MISMATCHES"
+        ),
         "as_of_date": today,
         "periods": periods,
         "findings": findings,

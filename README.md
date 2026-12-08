@@ -973,9 +973,10 @@ Remaining work is planned in these phases:
    populating dated class sessions and finalized participation rosters so the
    corresponding at-risk indicators have usable evidence. Record official
    student-level lifecycle outcomes prospectively. Use the read-only
-   `/analytics/readiness` report to review the academic period/date mismatch;
-   confirm and correct calendar records through the existing admin API before
-   defining validated retention or dropout labels. Course enrollment history
+   `/analytics/readiness` report to distinguish operational calendar status
+   from instructional date phase. Future `ACTIVE` periods are allowed for
+   preparation; future `COMPLETED` periods are errors, and only empty future
+   semesters may be safely returned to `PLANNED`. Course enrollment history
    is not a substitute for institutional outcomes.
 2. **Analytics and reporting:** The deterministic KPI API now includes
    enrollment trends, grade distributions, and optional term-scoped metrics on

@@ -1,6 +1,9 @@
 import re
+from datetime import UTC, datetime
+
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+
 from app.extensions import db
 from app.models.academic_year import AcademicYear
 from app.models.semester import Semester
@@ -176,9 +179,36 @@ def validate_semester_status_transition(semester, new_status):
         )
         
     if semester.status == "COMPLETED" and new_status != "COMPLETED":
-        raise InvalidAcademicCalendarError(
-            "A COMPLETED semester cannot be reopened."
+        can_correct_future_completion = (
+            new_status == "PLANNED"
+            and semester.end_date > datetime.now(UTC).date()
+            and not _has_semester_references(semester.id)
         )
+        if not can_correct_future_completion:
+            raise InvalidAcademicCalendarError(
+                "A COMPLETED semester cannot be reopened unless it ends in "
+                "the future and has no linked records; in that case it can "
+                "only be returned to PLANNED."
+            )
+
+
+def _has_semester_references(semester_id):
+    for table in db.metadata.tables.values():
+        if table is Semester.__table__:
+            continue
+
+        for foreign_key in table.foreign_keys:
+            if foreign_key.column.table is Semester.__table__:
+                statement = (
+                    select(1)
+                    .select_from(table)
+                    .where(foreign_key.parent == semester_id)
+                    .limit(1)
+                )
+                if db.session.scalar(statement) is not None:
+                    return True
+
+    return False
 
 
 # ==========================================================
@@ -511,7 +541,15 @@ def update_semester(semester_id, data):
 
 def update_semester_status(semester_id, status):
     validate_status(status)
-    semester = get_semester(semester_id)
+    semester = db.session.scalar(
+        select(Semester)
+        .where(Semester.id == semester_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if semester is None:
+        raise SemesterNotFoundError("Semester not found.")
+
     academic_year = semester.academic_year
 
     validate_semester_status_transition(semester, status)
