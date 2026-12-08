@@ -2,7 +2,11 @@ from datetime import UTC, datetime
 
 from sqlalchemy import and_, case, func, or_, select, union
 
-from app.analytics.repository import _offering_scope, _resolve_scope
+from app.analytics.repository import (
+    _enrollment_status_at,
+    _offering_scope,
+    _resolve_scope,
+)
 from app.attendance.constants import DEFAULT_MINIMUM_ATTENDANCE_PERCENTAGE
 from app.assignments.models import Assignment, AssignmentSubmission
 from app.extensions import db
@@ -155,27 +159,51 @@ def get_at_risk_student_insights(
         .distinct()
     )
 
-    missing_assignment_students = (
-        select(Enrollment.student_id.label("student_id"))
+    deadline_eligible_assignment_enrollments = (
+        select(
+            Assignment.id.label("assignment_id"),
+            Enrollment.id.label("enrollment_id"),
+            Enrollment.student_id.label("student_id"),
+        )
         .select_from(Assignment)
         .join(
             Enrollment,
             Enrollment.offering_id == Assignment.offering_id,
-        )
-        .outerjoin(
-            AssignmentSubmission,
-            and_(
-                AssignmentSubmission.assignment_id == Assignment.id,
-                AssignmentSubmission.student_id == Enrollment.student_id,
-            ),
         )
         .where(
             Assignment.offering_id.in_(offering_ids),
             Assignment.status == "PUBLISHED",
             Assignment.due_at <= generated_at,
             Enrollment.status == "ENROLLED",
+            _enrollment_status_at(
+                Enrollment.id,
+                Assignment.due_at,
+            )
+            == "ENROLLED",
+        )
+        .subquery("deadline_eligible_assignment_enrollments")
+    )
+    missing_assignment_students = (
+        select(
+            deadline_eligible_assignment_enrollments.c.student_id.label(
+                "student_id"
+            )
+        )
+        .select_from(deadline_eligible_assignment_enrollments)
+        .outerjoin(
+            AssignmentSubmission,
+            and_(
+                AssignmentSubmission.assignment_id
+                == deadline_eligible_assignment_enrollments.c.assignment_id,
+                AssignmentSubmission.student_id
+                == deadline_eligible_assignment_enrollments.c.student_id,
+            ),
+        )
+        .where(
             AssignmentSubmission.id.is_(None),
-            _is_institutionally_eligible(Enrollment.student_id),
+            _is_institutionally_eligible(
+                deadline_eligible_assignment_enrollments.c.student_id
+            ),
         )
         .distinct()
     )
@@ -246,6 +274,11 @@ def get_at_risk_student_insights(
             Assignment.due_at <= generated_at,
         )
     ) or 0
+    deadline_eligible_assignment_count = _count(
+        select(
+            deadline_eligible_assignment_enrollments.c.enrollment_id
+        )
+    )
 
     offset = (page - 1) * per_page
     page_students = db.session.execute(
@@ -431,10 +464,16 @@ def get_at_risk_student_insights(
                 CourseOffering.id.label("offering_id"),
                 CourseOffering.section_code,
             )
-            .select_from(Assignment)
+            .select_from(deadline_eligible_assignment_enrollments)
             .join(
                 Enrollment,
-                Enrollment.offering_id == Assignment.offering_id,
+                Enrollment.id
+                == deadline_eligible_assignment_enrollments.c.enrollment_id,
+            )
+            .join(
+                Assignment,
+                Assignment.id
+                == deadline_eligible_assignment_enrollments.c.assignment_id,
             )
             .join(CourseOffering, CourseOffering.id == Enrollment.offering_id)
             .join(Course, Course.id == CourseOffering.course_id)
@@ -447,10 +486,6 @@ def get_at_risk_student_insights(
             )
             .where(
                 Enrollment.student_id.in_(student_ids),
-                Assignment.offering_id.in_(offering_ids),
-                Assignment.status == "PUBLISHED",
-                Assignment.due_at <= generated_at,
-                Enrollment.status == "ENROLLED",
                 AssignmentSubmission.id.is_(None),
             )
             .order_by(Assignment.due_at, Assignment.title, Assignment.id)
@@ -506,6 +541,9 @@ def get_at_risk_student_insights(
             "published_course_grades": published_grade_count,
             "finalized_assessment_rosters": finalized_roster_count,
             "overdue_published_assignments": overdue_assignment_count,
+            "deadline_eligible_assignment_enrollments": (
+                deadline_eligible_assignment_count
+            ),
         },
         "pagination": {
             "page": page,
@@ -522,7 +560,7 @@ def get_at_risk_student_insights(
             "Low attendance means a rate below 75% in finalized held class-session registers for an offering; legacy date-only attendance is excluded.",
             "Published FAIL course grades are evidence; draft, unpublished, and INCOMPLETE grades do not trigger this indicator.",
             "An absent assessment indicator requires ABSENT in a finalized roster; PENDING and EXCUSED never count as absence.",
-            "A missing assignment requires a published assignment past its deadline and no submission row; eligibility uses current enrollment because historical enrollment snapshots are unavailable.",
+            "A missing assignment requires a published assignment past its deadline, no submission row, and a recorded ENROLLED status effective at the deadline. Pairs without a recorded enrollment status at that time are excluded rather than inferred.",
             "A student appears when at least one indicator has evidence. Zero source coverage means that signal is unavailable, not proof of no risk.",
         ],
     }

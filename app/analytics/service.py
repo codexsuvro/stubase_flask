@@ -1,4 +1,5 @@
 from app.analytics.repository import get_academic_kpis
+from app.analytics.readiness_repository import get_analytics_data_readiness
 from app.analytics.risk_repository import get_at_risk_student_insights
 from app.analytics.exporters import (
     build_academic_kpi_pdf,
@@ -34,6 +35,10 @@ def get_at_risk_student_overview(
         page=page,
         per_page=per_page,
     )
+
+
+def get_analytics_readiness_overview():
+    return get_analytics_data_readiness()
 
 
 def export_academic_kpi_report(

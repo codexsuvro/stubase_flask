@@ -6,11 +6,13 @@ from app.analytics.repository import KpiPeriodError
 from app.analytics.schemas import (
     AcademicKpiQuerySchema,
     AcademicKpiResponseSchema,
+    AnalyticsReadinessResponseSchema,
     AtRiskInsightsQuerySchema,
     AtRiskInsightsResponseSchema,
 )
 from app.analytics.service import (
     export_academic_kpi_report,
+    get_analytics_readiness_overview,
     get_academic_kpi_overview,
     get_at_risk_student_overview,
 )
@@ -57,6 +59,23 @@ def _academic_kpi_export(query, output_format):
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+@blp.route("/readiness")
+class AnalyticsReadinessResource(MethodView):
+    @blp.doc(
+        summary="Get analytics data-readiness summary",
+        description=(
+            "Returns institution-wide aggregate source coverage and "
+            "read-only academic-calendar date/status findings. It does not "
+            "change calendar records or determine dropout-model readiness."
+        ),
+        security=[{"bearerAuth": []}],
+    )
+    @blp.response(200, AnalyticsReadinessResponseSchema)
+    @role_required("ADMIN")
+    def get(self):
+        return get_analytics_readiness_overview()
 
 
 @blp.route("/kpis/academic")

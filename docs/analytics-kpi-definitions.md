@@ -35,7 +35,7 @@ denominator is zero; it does not substitute zero or infer missing events.
 | Published-grade pass rate | Published `PASS` grades divided by published `PASS` + `FAIL` grades, multiplied by 100. `INCOMPLETE` is excluded. | `null` if there are no conclusive grades |
 | Published-grade distribution | Count and percentage by non-null letter grade among published `PASS` and `FAIL` grades. `INCOMPLETE` is excluded, not a letter-grade bucket. | Empty distribution if no letter grades |
 | Credit-weighted term GPA | Sum of (`grade_point` × course credits) divided by the sum of those credits across published `PASS` and `FAIL` course grades. Repeat attempts remain separate enrollment records. | `null` if included credits total zero |
-| Assignment on-time, late, and missing rates | For published assignments whose deadline has passed, use currently `ENROLLED` students in the offering as eligible assignment-submission pairs. Submitted rows are classified by `is_late`; missing is eligible pairs minus submissions. | Each rate is `null` if there are no eligible pairs |
+| Assignment on-time, late, and missing rates | For published assignments whose deadline has passed, include enrollment/student pairs with a recorded `ENROLLED` status effective at the deadline. Submitted rows for eligible pairs are classified by `is_late`; missing is eligible pairs minus submissions. Pairs without an event by the deadline are excluded as unknown. | Each rate is `null` if there are no history-supported eligible pairs |
 
 The API implements the enrollment snapshot and intake trend, offering,
 waitlist, class-meeting attendance, published-grade pass/GPA/distribution, and
@@ -91,9 +91,11 @@ and an empty population returns an empty list.
     finalized assessment roster. `PENDING` and `EXCUSED` do not count, and a
     missing assessment-result row is never used as evidence.
   - Missing assignment: at least one `PUBLISHED` assignment is past its
-    deadline and has no submission row for the student. The denominator uses
-    current `ENROLLED` records because historical enrollment-at-deadline data
-    is not available.
+    deadline and has no submission row for the student. Eligibility is based
+    on the latest recorded enrollment status effective at the assignment
+    deadline. Enrollment/deadline pairs without a status event by that time
+    are excluded; their history is unknown and is not inferred from current
+    status.
 - The admin-only `GET /analytics/insights/at-risk` API accepts the same
   academic-year, semester, and department scope as the academic KPI endpoint,
   plus pagination. Its response includes evidence for each indicator and
@@ -103,6 +105,9 @@ and an empty population returns an empty list.
   judgments, or validated dropout predictions. The API does not calculate a
   combined score. Dropout-risk ML remains deferred until historical outcomes
   are suitable for time-separated validation and fairness/calibration checks.
+- At-risk assignment coverage reports the count of enrollment/deadline pairs
+  with recorded status history. A zero count means the missing-assignment
+  signal cannot be evaluated from known historical eligibility.
 - At-risk insights evaluate current course enrollments for institutionally
   `ACTIVE` students. Legacy students whose institutional status is unknown are
   retained for compatibility; known non-active statuses are excluded.
@@ -134,6 +139,22 @@ and an empty population returns an empty list.
 - Ollama/Qwen is not the source of labels, features, scores, or decisions.
   If a future explainer is enabled, it may summarize sanitized aggregates only.
 
+## Analytics data-readiness report
+
+- The admin-only `GET /analytics/readiness` endpoint provides a read-only,
+  institution-wide summary of academic-calendar dates/statuses and source
+  coverage for student and enrollment lifecycle events, class sessions,
+  assessment rosters, and course grades.
+- Calendar findings call out conditions such as an `ACTIVE` year or semester
+  whose date range does not include today, or a `PLANNED` period whose start
+  date has arrived. Findings require administrator review; the endpoint does
+  not guess whether the dates or status are wrong and never changes them.
+- Coverage values are raw row counts. A missing roster, unfinalized register,
+  draft grade, or zero lifecycle-event count is not interpreted as evidence
+  that a student did not participate or leave.
+- The report explicitly keeps dropout ML deferred. Its counts do not set a
+  minimum sample size or establish predictive validity.
+
 ## Metrics intentionally not reported yet
 
 - A missing assessment-result row does **not** mean the student missed the
@@ -144,13 +165,15 @@ and an empty population returns an empty list.
   populations. Lifecycle events are recorded going forward, but existing rows
   have incomplete history and must not be backfilled with invented transitions.
   Retention, dropout, and historical active-headcount reporting must use only
-  populations with verified lifecycle coverage; historical assignment
-  denominators additionally require enrollment status as of each deadline.
+  populations with verified lifecycle coverage. Assignment denominators use
+  enrollment status events effective at each deadline; legacy pairs without
+  such an event remain unknown and are excluded.
 - Enrollment-intake trends may use immutable `created_at` timestamps, but they
   represent new enrollment records, not historical active-population totals.
-- Assignment rates for historical periods use the currently enrolled
-  population until enrollment-as-of-deadline history is available; they must
-  not be represented as historical cohort rates.
+- Assignment rates for historical periods use only enrollment/student pairs
+  with status history through each deadline. Incomplete legacy history is
+  excluded rather than inferred, so rates can be unavailable until adequate
+  coverage exists.
 - Class-meeting attendance rates remain `null` until dated sessions and
   finalized registers have been recorded. Legacy date-only rows are not used
   to manufacture those denominators.
