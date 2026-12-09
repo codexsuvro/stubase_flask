@@ -123,6 +123,10 @@ and an empty population returns an empty list.
   missing activity.
 - Status events record the actor, effective timestamp, and reason. Tracking
   coverage begins at the first event; events are not backfilled by migration.
+  Effective timestamps must not be in the future because the recorded status
+  becomes the student's current institutional status immediately. Historical
+  effective dates remain an explicit admin assertion and should be entered
+  only from verified institutional records.
   Course-level enrollment transitions remain separate and are not changed
   automatically by an institutional status event.
 - The proposed ML target is an official `WITHDRAWN` event during the next
@@ -161,6 +165,10 @@ and an empty population returns an empty list.
 - Coverage values are raw row counts. A missing roster, unfinalized register,
   draft grade, or zero lifecycle-event count is not interpreted as evidence
   that a student did not participate or leave.
+- The report counts students with any lifecycle history separately from
+  students with a known current status. It also reports participant-level
+  records in finalized attendance sessions and finalized assessment rosters;
+  raw sessions and rosters alone do not indicate finalized outcome coverage.
 - The report explicitly keeps dropout ML deferred. Its counts do not set a
   minimum sample size or establish predictive validity.
 

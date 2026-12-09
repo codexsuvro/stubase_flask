@@ -99,12 +99,17 @@ def update_student_status(
             "A reason is required for every student status event."
         )
 
-    effective_at = effective_at or datetime.now(UTC)
+    now = datetime.now(UTC)
+    effective_at = effective_at or now
     if effective_at.tzinfo is None or effective_at.utcoffset() is None:
         raise InvalidStudentStatusTransitionError(
             "A timezone-aware effective timestamp is required."
         )
     effective_at = effective_at.astimezone(UTC)
+    if effective_at > now:
+        raise InvalidStudentStatusTransitionError(
+            "A student status cannot take effect in the future."
+        )
 
     student = db.session.scalar(
         select(Student)

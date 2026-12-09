@@ -9,13 +9,14 @@ from app.models.assessment_participation import (
     AssessmentParticipation,
     AssessmentParticipationRoster,
 )
+from app.models.attendance import Attendance
 from app.models.course_grade import CourseGrade
 from app.models.enrollment import Enrollment
 from app.models.enrollment_status_history import EnrollmentStatusHistory
 from app.models.semester import Semester
 from app.models.student import Student
 from app.models.student_lifecycle_event import StudentLifecycleEvent
-from app.timetable.models import ClassSession
+from app.timetable.models import ClassSession, ClassSessionEnrollment
 
 
 def _count(statement):
@@ -231,6 +232,11 @@ def get_analytics_data_readiness():
     lifecycle_event_count = _count(
         select(func.count(StudentLifecycleEvent.id))
     )
+    students_with_lifecycle_history = _count(
+        select(
+            func.count(func.distinct(StudentLifecycleEvent.student_id))
+        )
+    )
     enrollment_count = _count(select(func.count(Enrollment.id)))
     enrollment_history_event_count = _count(
         select(func.count(EnrollmentStatusHistory.id))
@@ -250,6 +256,25 @@ def get_analytics_data_readiness():
     )
     finalized_held_sessions = _count(
         select(func.count(ClassSession.id)).where(
+            ClassSession.status == "HELD",
+            ClassSession.attendance_finalized.is_(True),
+        )
+    )
+    finalized_attendance_record_count = _count(
+        select(func.count(Attendance.id))
+        .join(ClassSession, Attendance.class_session_id == ClassSession.id)
+        .where(
+            ClassSession.status == "HELD",
+            ClassSession.attendance_finalized.is_(True),
+        )
+    )
+    finalized_attendance_roster_count = _count(
+        select(func.count(ClassSessionEnrollment.id))
+        .join(
+            ClassSession,
+            ClassSessionEnrollment.class_session_id == ClassSession.id,
+        )
+        .where(
             ClassSession.status == "HELD",
             ClassSession.attendance_finalized.is_(True),
         )
@@ -276,6 +301,15 @@ def get_analytics_data_readiness():
         select(func.count(AssessmentParticipationRoster.id)).where(
             AssessmentParticipationRoster.finalized_at.is_not(None)
         )
+    )
+    finalized_assessment_participant_count = _count(
+        select(func.count(AssessmentParticipation.id))
+        .join(
+            AssessmentParticipationRoster,
+            AssessmentParticipation.roster_id
+            == AssessmentParticipationRoster.id,
+        )
+        .where(AssessmentParticipationRoster.finalized_at.is_not(None))
     )
     assessments_without_roster = _count(
         select(func.count(Assessment.id))
@@ -319,6 +353,9 @@ def get_analytics_data_readiness():
                 students_with_known_status
             ),
             "student_lifecycle_events": lifecycle_event_count,
+            "students_with_lifecycle_history": (
+                students_with_lifecycle_history
+            ),
             "enrollments": enrollment_count,
             "enrollments_with_status_history": (
                 enrollments_with_status_history
@@ -329,11 +366,20 @@ def get_analytics_data_readiness():
             "enrollment_status_events": enrollment_history_event_count,
             "class_sessions": class_session_count,
             "finalized_held_class_sessions": finalized_held_sessions,
+            "finalized_attendance_roster_entries": (
+                finalized_attendance_roster_count
+            ),
+            "attendance_records_in_finalized_sessions": (
+                finalized_attendance_record_count
+            ),
             "held_unfinalized_class_sessions": held_unfinalized_sessions,
             "past_scheduled_class_sessions": scheduled_past_sessions,
             "assessments": assessment_count,
             "assessment_rosters": roster_count,
             "finalized_assessment_rosters": finalized_roster_count,
+            "finalized_assessment_participants": (
+                finalized_assessment_participant_count
+            ),
             "assessments_without_rosters": assessments_without_roster,
             "pending_entries_in_open_rosters": pending_roster_entries,
             "published_course_grades": published_grade_count,
