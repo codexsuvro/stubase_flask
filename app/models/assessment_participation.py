@@ -6,6 +6,11 @@ class AssessmentParticipationRoster(UUIDMixin, BaseModel):
     __tablename__ = "assessment_participation_rosters"
 
     __table_args__ = (
+        db.Index(
+            "ix_assessment_roster_assessment_finalized",
+            "assessment_id",
+            "finalized_at",
+        ),
         db.UniqueConstraint(
             "assessment_id",
             name="uq_assessment_participation_roster_assessment",

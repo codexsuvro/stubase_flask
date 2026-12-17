@@ -197,6 +197,12 @@ class ClassSession(UUIDMixin, BaseModel):
     __tablename__ = "class_sessions"
 
     __table_args__ = (
+        db.Index(
+            "ix_class_session_offering_status_finalized",
+            "offering_id",
+            "status",
+            "attendance_finalized",
+        ),
         db.CheckConstraint(
             "start_time < end_time",
             name="ck_class_session_time_range",

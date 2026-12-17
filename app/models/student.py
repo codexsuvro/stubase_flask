@@ -7,6 +7,10 @@ class Student(UUIDMixin, BaseModel):
     __tablename__ = "students"
 
     __table_args__ = (
+        db.Index(
+            "ix_student_institutional_status",
+            "institutional_status",
+        ),
         db.CheckConstraint(
             "institutional_status IS NULL OR "
             "institutional_status IN "

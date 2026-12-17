@@ -8,6 +8,11 @@ class Enrollment(UUIDMixin, BaseModel):
     __tablename__ = "enrollments"
 
     __table_args__ = (
+        db.Index(
+            "ix_enrollment_offering_status",
+            "offering_id",
+            "status",
+        ),
         db.UniqueConstraint(
             "student_id",
             "offering_id",

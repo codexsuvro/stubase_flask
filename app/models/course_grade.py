@@ -7,6 +7,11 @@ class CourseGrade(UUIDMixin, BaseModel):
     __tablename__ = "course_grades"
 
     __table_args__ = (
+        db.Index(
+            "ix_course_grade_publication_result",
+            "publication_status",
+            "result_status",
+        ),
         db.UniqueConstraint(
             "enrollment_id",
             name="uq_course_grade_enrollment",

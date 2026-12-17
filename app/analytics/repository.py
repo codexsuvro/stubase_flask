@@ -1,5 +1,6 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 from sqlalchemy import and_, case, func, select
 
@@ -13,7 +14,6 @@ from app.models.course_offering import CourseOffering
 from app.models.enrollment import Enrollment
 from app.models.enrollment_status_history import EnrollmentStatusHistory
 from app.models.semester import Semester
-from app.models.student import Student
 from app.models.course_waitlist import CourseWaitlist
 from app.timetable.models import ClassSession, ClassSessionEnrollment
 
@@ -46,10 +46,41 @@ def _resolve_scope(academic_year_id, semester_id):
     academic_year = None
     semester = None
     if semester_id is not None:
-        semester = db.session.get(Semester, semester_id)
-        if semester is None:
+        semester_row = db.session.execute(
+            select(
+                Semester.id,
+                Semester.academic_year_id,
+                Semester.semester_number,
+                Semester.semester_name,
+                Semester.start_date,
+                Semester.end_date,
+                Semester.status.label("semester_status"),
+                AcademicYear.name,
+                AcademicYear.start_date,
+                AcademicYear.end_date,
+                AcademicYear.status.label("academic_year_status"),
+            )
+            .join(AcademicYear, AcademicYear.id == Semester.academic_year_id)
+            .where(Semester.id == semester_id)
+        ).one_or_none()
+        if semester_row is None:
             raise KpiPeriodError("Semester not found.")
-        academic_year = semester.academic_year
+        academic_year = SimpleNamespace(
+            id=semester_row.academic_year_id,
+            name=semester_row.name,
+            start_date=semester_row.start_date,
+            end_date=semester_row.end_date,
+            status=semester_row.academic_year_status,
+        )
+        semester = SimpleNamespace(
+            id=semester_row.id,
+            academic_year_id=semester_row.academic_year_id,
+            semester_number=semester_row.semester_number,
+            semester_name=semester_row.semester_name,
+            start_date=semester_row.start_date,
+            end_date=semester_row.end_date,
+            status=semester_row.semester_status,
+        )
         if (
             academic_year_id is not None
             and academic_year_id != academic_year.id
@@ -59,28 +90,69 @@ def _resolve_scope(academic_year_id, semester_id):
             )
         semesters = [semester]
     elif academic_year_id is not None:
-        academic_year = db.session.get(AcademicYear, academic_year_id)
-        if academic_year is None:
+        academic_year_row = db.session.execute(
+            select(
+                AcademicYear.id,
+                AcademicYear.name,
+                AcademicYear.start_date,
+                AcademicYear.end_date,
+                AcademicYear.status,
+            ).where(AcademicYear.id == academic_year_id)
+        ).one_or_none()
+        if academic_year_row is None:
             raise KpiPeriodError("Academic year not found.")
-        semesters = list(
-            db.session.scalars(
-                select(Semester)
-                .where(Semester.academic_year_id == academic_year.id)
-                .order_by(Semester.semester_number)
-            ).all()
-        )
+        academic_year = SimpleNamespace(**academic_year_row._mapping)
+        semester_rows = db.session.execute(
+            select(
+                Semester.id,
+                Semester.academic_year_id,
+                Semester.semester_number,
+                Semester.semester_name,
+                Semester.start_date,
+                Semester.end_date,
+                Semester.status,
+            )
+            .where(Semester.academic_year_id == academic_year.id)
+            .order_by(Semester.semester_number)
+        ).all()
+        semesters = [
+            SimpleNamespace(**row._mapping)
+            for row in semester_rows
+        ]
     else:
-        active_semesters = list(
-            db.session.scalars(
-                select(Semester)
-                .join(Semester.academic_year)
-                .where(
-                    Semester.status == "ACTIVE",
-                    AcademicYear.status == "ACTIVE",
-                )
-                .order_by(Semester.start_date, Semester.id)
-            ).all()
-        )
+        active_rows = db.session.execute(
+            select(
+                Semester.id,
+                Semester.academic_year_id,
+                Semester.semester_number,
+                Semester.semester_name,
+                Semester.start_date,
+                Semester.end_date,
+                Semester.status.label("semester_status"),
+                AcademicYear.name,
+                AcademicYear.start_date.label("academic_year_start_date"),
+                AcademicYear.end_date.label("academic_year_end_date"),
+                AcademicYear.status.label("academic_year_status"),
+            )
+            .join(AcademicYear, AcademicYear.id == Semester.academic_year_id)
+            .where(
+                Semester.status == "ACTIVE",
+                AcademicYear.status == "ACTIVE",
+            )
+            .order_by(Semester.start_date, Semester.id)
+        ).all()
+        active_semesters = [
+            SimpleNamespace(
+                id=row.id,
+                academic_year_id=row.academic_year_id,
+                semester_number=row.semester_number,
+                semester_name=row.semester_name,
+                start_date=row.start_date,
+                end_date=row.end_date,
+                status=row.semester_status,
+            )
+            for row in active_rows
+        ]
         current_semesters = [
             item
             for item in active_semesters
@@ -95,7 +167,17 @@ def _resolve_scope(academic_year_id, semester_id):
                 "An unambiguous active semester could not be determined. "
                 "Specify academic_year_id or semester_id."
             )
-        academic_year = semester.academic_year
+        selected_row = next(
+            row for row in active_rows
+            if row.id == semester.id
+        )
+        academic_year = SimpleNamespace(
+            id=selected_row.academic_year_id,
+            name=selected_row.name,
+            start_date=selected_row.academic_year_start_date,
+            end_date=selected_row.academic_year_end_date,
+            status=selected_row.academic_year_status,
+        )
         semesters = [semester]
 
     return academic_year, semester, semesters
@@ -224,49 +306,137 @@ def get_academic_kpis(
             )
         ) or 0
 
-    session_scope = (
-        select(ClassSession)
+    session_stats_statement = (
+        select(
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            and_(
+                                ClassSession.status == "HELD",
+                                ClassSession.attendance_finalized.is_(True),
+                            ),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("finalized_sessions"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            and_(
+                                ClassSession.status == "HELD",
+                                ClassSession.attendance_finalized.is_(False),
+                            ),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("held_unfinalized_sessions"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (ClassSession.status == "SCHEDULED", 1),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("scheduled_sessions"),
+        )
+        .select_from(ClassSession)
         .join(CourseOffering, ClassSession.offering_id == CourseOffering.id)
-        .join(Semester, CourseOffering.semester_id == Semester.id)
         .join(Course, CourseOffering.course_id == Course.id)
-        .where(Semester.id.in_(semester_ids))
+        .where(CourseOffering.semester_id.in_(semester_ids))
     )
     if department_id is not None:
-        session_scope = session_scope.where(
+        session_stats_statement = session_stats_statement.where(
             Course.department_id == department_id
         )
-    session_rows = db.session.scalars(session_scope).all()
-    finalized_sessions = [
-        item
-        for item in session_rows
-        if item.status == "HELD" and item.attendance_finalized
-    ]
-    held_unfinalized_sessions = sum(
-        item.status == "HELD" and not item.attendance_finalized
-        for item in session_rows
+    session_stats = db.session.execute(
+        session_stats_statement
+    ).one()
+    finalized_sessions_count = int(session_stats.finalized_sessions)
+    held_unfinalized_sessions = int(
+        session_stats.held_unfinalized_sessions
     )
-    scheduled_sessions = sum(
-        item.status == "SCHEDULED" for item in session_rows
+    scheduled_sessions = int(session_stats.scheduled_sessions)
+
+    finalized_session_scope = (
+        select(ClassSession.id)
+        .join(CourseOffering, ClassSession.offering_id == CourseOffering.id)
+        .join(Course, CourseOffering.course_id == Course.id)
+        .where(
+            ClassSession.status == "HELD",
+            ClassSession.attendance_finalized.is_(True),
+            CourseOffering.semester_id.in_(semester_ids),
+        )
+    )
+    if department_id is not None:
+        finalized_session_scope = finalized_session_scope.where(
+            Course.department_id == department_id
+        )
+    finalized_session_subquery = finalized_session_scope.subquery(
+        "finalized_session_ids"
     )
 
-    expected_student_meetings = sum(
-        len(item.enrollment_snapshots) for item in finalized_sessions
+    expected_student_meetings = db.session.scalar(
+        select(func.count(ClassSessionEnrollment.id))
+        .select_from(ClassSessionEnrollment)
+        .join(
+            finalized_session_subquery,
+            finalized_session_subquery.c.id
+            == ClassSessionEnrollment.class_session_id,
+        )
+    ) or 0
+
+    attendance_stats_statement = (
+        select(
+            func.coalesce(func.count(Attendance.id), 0),
+            func.coalesce(
+                func.sum(
+                    case((Attendance.status == "PRESENT", 1), else_=0)
+                ),
+                0,
+            ),
+            func.coalesce(
+                func.sum(
+                    case((Attendance.status == "LATE", 1), else_=0)
+                ),
+                0,
+            ),
+            func.coalesce(
+                func.sum(
+                    case((Attendance.status == "ABSENT", 1), else_=0)
+                ),
+                0,
+            ),
+        )
+        .select_from(Attendance)
+        .join(ClassSession, Attendance.class_session_id == ClassSession.id)
+        .join(CourseOffering, ClassSession.offering_id == CourseOffering.id)
+        .join(Course, CourseOffering.course_id == Course.id)
+        .where(
+            ClassSession.status == "HELD",
+            ClassSession.attendance_finalized.is_(True),
+            CourseOffering.semester_id.in_(semester_ids),
+        )
     )
-    session_attendance = [
-        attendance
-        for item in finalized_sessions
-        for attendance in item.attendance_records
-    ]
-    present_meetings = sum(
-        item.status == "PRESENT" for item in session_attendance
-    )
-    late_meetings = sum(item.status == "LATE" for item in session_attendance)
-    absent_meetings = sum(
-        item.status == "ABSENT" for item in session_attendance
-    )
-    attendance_record_count = (
-        present_meetings + late_meetings + absent_meetings
-    )
+    if department_id is not None:
+        attendance_stats_statement = attendance_stats_statement.where(
+            Course.department_id == department_id
+        )
+    attendance_stats = db.session.execute(
+        attendance_stats_statement
+    ).one()
+    attendance_record_count = int(attendance_stats[0])
+    present_meetings = int(attendance_stats[1])
+    late_meetings = int(attendance_stats[2])
+    absent_meetings = int(attendance_stats[3])
 
     published_grades = []
     if offering_ids:
@@ -442,7 +612,7 @@ def get_academic_kpis(
                 else None
             ),
             "waiting_list_entries": waiting_list_entries,
-            "finalized_class_sessions": len(finalized_sessions),
+            "finalized_class_sessions": finalized_sessions_count,
             "held_unfinalized_class_sessions": held_unfinalized_sessions,
             "scheduled_class_sessions": scheduled_sessions,
             "expected_student_meetings": expected_student_meetings,

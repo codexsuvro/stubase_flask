@@ -8,6 +8,11 @@ class CourseOffering(UUIDMixin, BaseModel):
     __tablename__ = "course_offerings"
 
     __table_args__ = (
+        db.Index(
+            "ix_course_offering_semester_status",
+            "semester_id",
+            "status",
+        ),
         db.UniqueConstraint(
             "course_id",
             "semester_id",

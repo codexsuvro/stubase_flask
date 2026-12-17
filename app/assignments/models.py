@@ -6,6 +6,12 @@ class Assignment(UUIDMixin, BaseModel):
     __tablename__ = "assignments"
 
     __table_args__ = (
+        db.Index(
+            "ix_assignment_offering_status_due",
+            "offering_id",
+            "status",
+            "due_at",
+        ),
         db.CheckConstraint(
             "max_marks > 0",
             name="ck_assignment_max_marks",
