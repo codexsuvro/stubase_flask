@@ -257,6 +257,9 @@ class AnalyticsReadinessCoverageSchema(Schema):
 class AnalyticsReadinessDropoutMlSchema(Schema):
     status = fields.String(validate=validate.OneOf(["DEFERRED"]))
     reason = fields.String()
+    outcome_contract = fields.Dict()
+    training_ready = fields.Boolean()
+    blocking_requirements = fields.List(fields.String())
 
 
 class AnalyticsReadinessResponseSchema(Schema):

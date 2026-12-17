@@ -135,6 +135,12 @@ and an empty population returns an empty list.
   `DISMISSED`, `TRANSFERRED`, approved leave, and incomplete observation
   windows are separate or censored outcomes, not automatically negative
   examples.
+- The outcome contract is frozen at version `1.0` and is exposed by
+  `GET /analytics/readiness` under `dropout_ml.outcome_contract`. `WITHDRAWN`
+  is the positive label; continued verified enrollment through the full next
+  term is the negative label; competing official statuses and unknown history
+  are censored or excluded. Features must be point-in-time observations before
+  the cutoff, and model validation must use time-separated cohorts.
 - Do not train or claim predictive validity until the reporting period is
   institutionally verified against the academic calendar, the outcome
   definition is institutionally verified, and enough real student histories

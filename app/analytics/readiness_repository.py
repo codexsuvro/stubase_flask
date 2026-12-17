@@ -17,6 +17,7 @@ from app.models.semester import Semester
 from app.models.student import Student
 from app.models.student_lifecycle_event import StudentLifecycleEvent
 from app.timetable.models import ClassSession, ClassSessionEnrollment
+from app.student_lifecycle.outcomes import get_dropout_outcome_contract
 
 
 def _count(statement):
@@ -393,6 +394,15 @@ def get_analytics_data_readiness():
                 "student outcomes and time-separated validation are still "
                 "required."
             ),
+            "outcome_contract": get_dropout_outcome_contract(),
+            "training_ready": False,
+            "blocking_requirements": [
+                "VERIFIED_MULTI_TERM_LIFECYCLE_OUTCOMES",
+                "COMPLETE_NEXT_TERM_OBSERVATION_WINDOWS",
+                "INSTITUTIONALLY_VERIFIED_ACADEMIC_CALENDAR",
+                "TIME_SEPARATED_TRAINING_VALIDATION_SPLITS",
+                "CALIBRATION_AND_FAIRNESS_EVALUATION",
+            ],
         },
         "methodology": [
             "This is a read-only, institution-wide data coverage summary; it does not change academic-year or semester dates/statuses.",

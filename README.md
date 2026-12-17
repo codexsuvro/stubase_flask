@@ -984,8 +984,9 @@ Remaining work is planned in these phases:
    the admin dashboard, with scoped PDF and XLSX exports. The admin API also
    provides paginated, explainable at-risk indicators. Train dropout-risk ML
    only after verified multi-term outcomes support time-separated validation;
-   any optional LLM explainer must receive sanitized aggregates and must not
-   calculate KPI values.
+   outcome contract version `1.0` is exposed through `/analytics/readiness`.
+   Any optional LLM explainer must receive sanitized aggregates and must not
+   calculate KPI values or determine outcomes.
 3. **Production readiness:** Docker Compose, Redis/Celery, caching, rate
    limiting, structured logging/request IDs, Sentry, and Prometheus. Reuse the
    existing Cloudflare R2 integration for file storage. Liveness and database
