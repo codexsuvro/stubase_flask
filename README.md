@@ -931,6 +931,7 @@ StuBase is actively under development. The following table reflects the current 
 | Period-scoped academic KPIs and class-meeting attendance | Implemented |
 | Enrollment trends, grade distribution, and admin dashboard KPI integration | Implemented |
 | Academic KPI report exports (PDF and XLSX) | Implemented |
+| At-risk student report exports (PDF and XLSX) | Implemented |
 | Assessment participation rosters and explicit states | Implemented |
 | Enrollment lifecycle history | Implemented; existing records are not backfilled |
 | Institutional student lifecycle and outcome tracking | Implemented; legacy status is unknown until recorded |

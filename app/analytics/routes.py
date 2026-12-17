@@ -12,6 +12,7 @@ from app.analytics.schemas import (
 )
 from app.analytics.service import (
     export_academic_kpi_report,
+    export_at_risk_report,
     get_analytics_readiness_overview,
     get_academic_kpi_overview,
     get_at_risk_student_overview,
@@ -47,6 +48,40 @@ def _academic_kpi_export(query, output_format):
     }[output_format]
     filename = (
         "academic-kpi-report-"
+        f"{report['generated_at'].strftime('%Y%m%dT%H%M%SZ')}.{extension}"
+    )
+    response = send_file(
+        export_file,
+        mimetype=mimetype,
+        as_attachment=True,
+        download_name=filename,
+        max_age=0,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+def _at_risk_export(query, output_format):
+    try:
+        report, export_file = export_at_risk_report(
+            output_format=output_format,
+            academic_year_id=query.get("academic_year_id"),
+            semester_id=query.get("semester_id"),
+            department_id=query.get("department_id"),
+        )
+    except KpiPeriodError as exc:
+        abort(422, message=str(exc))
+
+    extension, mimetype = {
+        "pdf": ("pdf", "application/pdf"),
+        "xlsx": (
+            "xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ),
+    }[output_format]
+    filename = (
+        "at-risk-student-report-"
         f"{report['generated_at'].strftime('%Y%m%dT%H%M%SZ')}.{extension}"
     )
     response = send_file(
@@ -183,3 +218,51 @@ class AcademicKpiXlsxExportResource(MethodView):
     @role_required("ADMIN")
     def get(self, query):
         return _academic_kpi_export(query, "xlsx")
+
+
+@blp.route("/reports/at-risk.pdf")
+class AtRiskPdfExportResource(MethodView):
+    @blp.doc(
+        summary="Download explainable at-risk student report as PDF",
+        description=(
+            "Downloads an administrator-only PDF with current at-risk "
+            "student evidence and source-data coverage."
+        ),
+        responses={
+            200: {
+                "description": "Generated PDF attachment.",
+                "content": {
+                    "schema": {"type": "string", "format": "binary"}
+                },
+            }
+        },
+        security=[{"bearerAuth": []}],
+    )
+    @blp.arguments(AcademicKpiQuerySchema, location="query")
+    @role_required("ADMIN")
+    def get(self, query):
+        return _at_risk_export(query, "pdf")
+
+
+@blp.route("/reports/at-risk.xlsx")
+class AtRiskXlsxExportResource(MethodView):
+    @blp.doc(
+        summary="Download explainable at-risk student report as Excel",
+        description=(
+            "Downloads an administrator-only XLSX workbook with at-risk "
+            "student evidence and source-data coverage."
+        ),
+        responses={
+            200: {
+                "description": "Generated XLSX attachment.",
+                "content": {
+                    "schema": {"type": "string", "format": "binary"}
+                },
+            }
+        },
+        security=[{"bearerAuth": []}],
+    )
+    @blp.arguments(AcademicKpiQuerySchema, location="query")
+    @role_required("ADMIN")
+    def get(self, query):
+        return _at_risk_export(query, "xlsx")

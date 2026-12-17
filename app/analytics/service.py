@@ -4,6 +4,8 @@ from app.analytics.risk_repository import get_at_risk_student_insights
 from app.analytics.exporters import (
     build_academic_kpi_pdf,
     build_academic_kpi_xlsx,
+    build_at_risk_pdf,
+    build_at_risk_xlsx,
 )
 
 
@@ -61,4 +63,30 @@ def export_academic_kpi_report(
         exporter = exporters[output_format]
     except KeyError as exc:
         raise ValueError("Unsupported academic KPI export format.") from exc
+    return report, exporter(report)
+
+
+def export_at_risk_report(
+    *,
+    output_format,
+    academic_year_id=None,
+    semester_id=None,
+    department_id=None,
+):
+    report = get_at_risk_student_insights(
+        academic_year_id=academic_year_id,
+        semester_id=semester_id,
+        department_id=department_id,
+        page=1,
+        per_page=10000,
+        export_all=True,
+    )
+    exporters = {
+        "pdf": build_at_risk_pdf,
+        "xlsx": build_at_risk_xlsx,
+    }
+    try:
+        exporter = exporters[output_format]
+    except KeyError as exc:
+        raise ValueError("Unsupported at-risk report format.") from exc
     return report, exporter(report)

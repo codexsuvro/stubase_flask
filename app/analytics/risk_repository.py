@@ -51,6 +51,7 @@ def get_at_risk_student_insights(
     department_id=None,
     page=1,
     per_page=50,
+    export_all=False,
 ):
     academic_year, semester, semesters = _resolve_scope(
         academic_year_id,
@@ -281,7 +282,7 @@ def get_at_risk_student_insights(
     )
 
     offset = (page - 1) * per_page
-    page_students = db.session.execute(
+    student_statement = (
         select(
             Student.id,
             Student.student_id,
@@ -290,9 +291,12 @@ def get_at_risk_student_insights(
         )
         .join(risk_student_ids, risk_student_ids.c.student_id == Student.id)
         .order_by(Student.student_id, Student.id)
-        .offset(offset)
-        .limit(per_page)
-    ).all()
+    )
+    if not export_all:
+        student_statement = (
+            student_statement.offset(offset).limit(per_page)
+        )
+    page_students = db.session.execute(student_statement).all()
     student_ids = [row.id for row in page_students]
     students = {
         row.id: {
@@ -376,6 +380,7 @@ def get_at_risk_student_insights(
                 Enrollment.status == "ENROLLED",
                 CourseGrade.publication_status == "PUBLISHED",
                 CourseGrade.result_status == "FAIL",
+                _is_institutionally_eligible(Enrollment.student_id),
             )
             .order_by(
                 Course.course_code,
@@ -431,6 +436,7 @@ def get_at_risk_student_insights(
                 Enrollment.status == "ENROLLED",
                 AssessmentParticipationRoster.finalized_at.is_not(None),
                 AssessmentParticipation.status == "ABSENT",
+                _is_institutionally_eligible(Enrollment.student_id),
             )
             .order_by(
                 Assessment.assessment_date,
