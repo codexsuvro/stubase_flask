@@ -349,3 +349,281 @@ def build_academic_kpi_xlsx(report):
     workbook.save(buffer)
     buffer.seek(0)
     return buffer
+
+
+def build_at_risk_pdf(report):
+    buffer = BytesIO()
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=16 * mm,
+        leftMargin=16 * mm,
+        topMargin=15 * mm,
+        bottomMargin=15 * mm,
+        title="StuBase At-Risk Student Report",
+        author="StuBase Management System",
+    )
+    styles = getSampleStyleSheet()
+    section_style = ParagraphStyle(
+        "AtRiskReportSection",
+        parent=styles["Heading2"],
+        fontName="Helvetica-Bold",
+        fontSize=11,
+        leading=14,
+        textColor=colors.HexColor("#1F2937"),
+        spaceBefore=5 * mm,
+        spaceAfter=2 * mm,
+    )
+    body_style = ParagraphStyle(
+        "AtRiskReportBody",
+        parent=styles["BodyText"],
+        fontName="Helvetica",
+        fontSize=8,
+        leading=11,
+        alignment=TA_LEFT,
+    )
+    story = [
+        Paragraph("At-Risk Student Report", styles["Title"]),
+        Paragraph(
+            "Generated (UTC): " + _safe_paragraph(report["generated_at"]),
+            body_style,
+        ),
+        Paragraph("Report scope", section_style),
+    ]
+
+    scope_rows = [["Scope", "Value"]]
+    for key in (
+        "academic_year_name",
+        "academic_year_id",
+        "semester_name",
+        "semester_id",
+        "department_id",
+        "period_start",
+        "period_end",
+    ):
+        value = report["filters"].get(key)
+        if value is not None:
+            scope_rows.append([_label(key), _safe_paragraph(value)])
+    if len(scope_rows) == 1:
+        scope_rows.append(["Period", "No period scope"])
+    story.append(_pdf_table(scope_rows, [58 * mm, 115 * mm]))
+
+    story.append(Paragraph("Summary", section_style))
+    summary_rows = [["Measure", "Value"]]
+    summary_rows.append(
+        ["Evaluated students", report["summary"]["evaluated_students"]]
+    )
+    summary_rows.append(
+        ["Flagged students", report["summary"]["flagged_students"]]
+    )
+    for key, value in report["indicator_student_counts"].items():
+        summary_rows.append([_label(key), value])
+    story.append(_pdf_table(summary_rows, [115 * mm, 58 * mm]))
+
+    story.append(Paragraph("Data coverage", section_style))
+    coverage_rows = [["Source", "Coverage count"]]
+    coverage_rows.extend(
+        [_label(key), value]
+        for key, value in report["data_coverage"].items()
+    )
+    story.append(_pdf_table(coverage_rows, [115 * mm, 58 * mm]))
+
+    story.append(Paragraph("At-risk students and evidence", section_style))
+    evidence_rows = [
+        [
+            "Student ID",
+            "Name",
+            "Indicator",
+            "Course / Assessment / Assignment",
+            "Evidence",
+        ]
+    ]
+    for student in report["students"]:
+        name = f"{student['first_name']} {student['last_name']}".strip()
+        if not student["evidence"]:
+            evidence_rows.append(
+                [student["student_id"], name, "NONE", "", "No evidence"]
+            )
+            continue
+        for evidence in student["evidence"]:
+            item_name = (
+                evidence.get("course_name")
+                or evidence.get("assessment_name")
+                or evidence.get("assignment_title")
+                or ""
+            )
+            evidence_values = []
+            for key in (
+                "attendance_rate_pct",
+                "minimum_required_pct",
+                "attended_meetings",
+                "expected_meetings",
+                "letter_grade",
+                "grade_point",
+                "participation_status",
+                "assessment_date",
+                "assignment_due_at",
+            ):
+                if evidence.get(key) is not None:
+                    evidence_values.append(f"{_label(key)}: {evidence[key]}")
+            evidence_rows.append(
+                [
+                    student["student_id"],
+                    name,
+                    evidence["indicator"],
+                    item_name,
+                    "; ".join(evidence_values) if evidence_values else "Evidence recorded",
+                ]
+            )
+    story.append(
+        _pdf_table(
+            evidence_rows,
+            [25 * mm, 31 * mm, 40 * mm, 40 * mm, 37 * mm],
+        )
+    )
+
+    story.append(Paragraph("Methodology and limitations", section_style))
+    story.extend(
+        Paragraph(_safe_paragraph(line), body_style)
+        for line in report["methodology"]
+    )
+    document.build(story)
+    buffer.seek(0)
+    return buffer
+
+
+def build_at_risk_xlsx(report):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    workbook = Workbook()
+    workbook.properties.creator = "StuBase Management System"
+    workbook.properties.title = "At-Risk Student Report"
+    workbook.properties.subject = "Explainable staff-review indicators"
+
+    summary = workbook.active
+    summary.title = "Summary"
+    summary_rows = [
+        ["At-Risk Student Report", ""],
+        ["Generated at (UTC)", report["generated_at"].isoformat()],
+        ["Academic year", report["filters"].get("academic_year_name") or "Not specified"],
+        ["Academic year ID", str(report["filters"].get("academic_year_id") or "")],
+        ["Semester", report["filters"].get("semester_name") or "Not specified"],
+        ["Semester ID", str(report["filters"].get("semester_id") or "")],
+        ["Department ID", str(report["filters"].get("department_id") or "")],
+        ["Period start", str(report["filters"].get("period_start") or "")],
+        ["Period end", str(report["filters"].get("period_end") or "")],
+        [],
+        ["Measure", "Value"],
+        ["Evaluated students", report["summary"]["evaluated_students"]],
+        ["Flagged students", report["summary"]["flagged_students"]],
+        *[
+            [_label(key), value]
+            for key, value in report["indicator_student_counts"].items()
+        ],
+    ]
+    _write_rows(summary, summary_rows)
+    summary["A1"].font = Font(bold=True, size=16, color="1F2937")
+
+    coverage = workbook.create_sheet("Data Coverage")
+    _write_rows(
+        coverage,
+        [
+            ["Source", "Coverage count"],
+            *[
+                [_label(key), value]
+                for key, value in report["data_coverage"].items()
+            ],
+        ],
+    )
+
+    evidence = workbook.create_sheet("Evidence")
+    evidence_rows = [
+        [
+            "Student ID",
+            "First name",
+            "Last name",
+            "Indicator",
+            "Course code",
+            "Course name",
+            "Offering ID",
+            "Section",
+            "Attendance rate",
+            "Minimum required",
+            "Attended meetings",
+            "Expected meetings",
+            "Result status",
+            "Letter grade",
+            "Grade point",
+            "Assessment ID",
+            "Assessment name",
+            "Assessment date",
+            "Participation status",
+            "Assignment ID",
+            "Assignment title",
+            "Assignment due at",
+        ]
+    ]
+    for student in report["students"]:
+        if not student["evidence"]:
+            evidence_rows.append(
+                [
+                    student["student_id"],
+                    student["first_name"],
+                    student["last_name"],
+                    "NONE",
+                    "",
+                    "",
+                    "",
+                    "",
+                ]
+                + [""] * 14
+            )
+            continue
+        for item in student["evidence"]:
+            evidence_rows.append(
+                [
+                    student["student_id"],
+                    student["first_name"],
+                    student["last_name"],
+                    item["indicator"],
+                    item.get("course_code"),
+                    item.get("course_name"),
+                    str(item.get("offering_id") or ""),
+                    item.get("section_code"),
+                    item.get("attendance_rate_pct"),
+                    item.get("minimum_required_pct"),
+                    item.get("attended_meetings"),
+                    item.get("expected_meetings"),
+                    item.get("result_status"),
+                    item.get("letter_grade"),
+                    item.get("grade_point"),
+                    str(item.get("assessment_id") or ""),
+                    item.get("assessment_name"),
+                    item.get("assessment_date").isoformat()
+                    if item.get("assessment_date") is not None
+                    else None,
+                    item.get("participation_status"),
+                    str(item.get("assignment_id") or ""),
+                    item.get("assignment_title"),
+                    item.get("assignment_due_at").isoformat()
+                    if item.get("assignment_due_at") is not None
+                    else None,
+                ]
+            )
+    _write_rows(evidence, evidence_rows)
+
+    methodology = workbook.create_sheet("Methodology")
+    _write_rows(
+        methodology,
+        [
+            ["Methodology and limitations"],
+            *[[line] for line in report["methodology"]],
+            ["Definitions", "docs/analytics-kpi-definitions.md"],
+        ],
+    )
+
+    buffer = BytesIO()
+    workbook.save(buffer)
+    buffer.seek(0)
+    return buffer

@@ -171,6 +171,11 @@ and an empty population returns an empty list.
   raw sessions and rosters alone do not indicate finalized outcome coverage.
 - The report explicitly keeps dropout ML deferred. Its counts do not set a
   minimum sample size or establish predictive validity.
+- At-risk exports are administrator-only PDF and XLSX downloads. They use the
+  same academic-year, semester, and department scope as the at-risk API and
+  include all flagged students, not only a pagination page. Exports preserve
+  evidence and source-data coverage; they do not calculate a combined score
+  or convert staff-review indicators into a dropout prediction.
 
 ## Metrics intentionally not reported yet
 
