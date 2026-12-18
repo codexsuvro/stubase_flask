@@ -23,7 +23,6 @@ def register(app):
         integrations=[FlaskIntegration(), SqlalchemyIntegration()],
         environment=app.config.get("SENTRY_ENVIRONMENT", "development"),
         traces_sample_rate=app.config.get("SENTRY_TRACES_SAMPLE_RATE", 0.0),
-        send_default_pii=False,
     )
 
     @app.after_request
