@@ -8,17 +8,22 @@ from app.extensions import (
     jwt,
 )
 from app.seeds.seed import seed
+from app.production import initialize, rate_limit
 import click
 from datetime import UTC, datetime
-from sqlalchemy import select, delete, text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import select, delete
 
 def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
-    
+
     db.init_app(app)
-    
+
+    # Initialise rate limiting before the route modules are imported so the
+    # login/export decorators in the route files can bind to the limiter.
+    # (``initialize`` below re-invokes this, which is a no-op when already set.)
+    rate_limit.init(app)
+
     from app import models
     
     migrate.init_app(app, db)
@@ -114,34 +119,6 @@ def create_app():
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    @app.get("/ready")
-    def readiness_check():
-        try:
-            db.session.execute(text("SELECT 1"))
-        except SQLAlchemyError as exc:
-            db.session.rollback()
-            app.logger.error(
-                "Database readiness check failed (%s).",
-                type(exc).__name__,
-            )
-            response = jsonify(
-                {
-                    "status": "not_ready",
-                    "checks": {"database": "unavailable"},
-                }
-            )
-            response.headers["Cache-Control"] = "no-store"
-            return response, 503
-
-        response = jsonify(
-            {
-                "status": "ready",
-                "checks": {"database": "ok"},
-            }
-        )
-        response.headers["Cache-Control"] = "no-store"
-        return response
-    
     app.cli.add_command(seed)
 
     @app.cli.command("dispatch-notification-emails")
@@ -194,5 +171,10 @@ def create_app():
         click.echo(
             f"Removed {deleted_count} expired token record(s)."
         )
+
+    # Wire the production-readiness modules (logging, request-IDs, Sentry,
+    # metrics, caching, rate-limit re-check, and the extended /ready).
+    # Idempotent and safe to call on every factory invocation.
+    initialize(app)
 
     return app

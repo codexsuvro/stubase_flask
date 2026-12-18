@@ -1,0 +1,38 @@
+# Python / caches / build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Virtualenvs — never bake a host venv into the image
+venv/
+.venv/
+env/
+
+# Local config / secrets — injected via environment instead
+.env
+.env.*
+!.env.example
+
+# Git
+.git/
+.gitignore
+
+# Docker itself (don't recurse into the build context for compose)
+docker-compose.yml
+Dockerfile
+.dockerignore
+
+# Test / editor / OS noise
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Logs and local scratch files
+*.log
+*.tmp
+*.bak

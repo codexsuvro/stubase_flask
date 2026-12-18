@@ -18,6 +18,8 @@ from app.analytics.service import (
     get_at_risk_student_overview,
 )
 from app.auth.permissions import role_required
+from app.production.caching import cache_get, cache_set, make_key
+from app.production.rate_limit import export_limit
 
 
 blp = Blueprint(
@@ -110,7 +112,13 @@ class AnalyticsReadinessResource(MethodView):
     @blp.response(200, AnalyticsReadinessResponseSchema)
     @role_required("ADMIN")
     def get(self):
-        return get_analytics_readiness_overview()
+        key = make_key("analytics.readiness")
+        cached = cache_get(key)
+        if cached is not None:
+            return cached
+        result = get_analytics_readiness_overview()
+        cache_set(key, result)
+        return result
 
 
 @blp.route("/kpis/academic")
@@ -129,14 +137,25 @@ class AcademicKpiOverviewResource(MethodView):
     @blp.response(200, AcademicKpiResponseSchema)
     @role_required("ADMIN")
     def get(self, query):
+        key = make_key(
+            "analytics.kpis",
+            query.get("academic_year_id"),
+            query.get("semester_id"),
+            query.get("department_id"),
+        )
+        cached = cache_get(key)
+        if cached is not None:
+            return cached
         try:
-            return get_academic_kpi_overview(
+            result = get_academic_kpi_overview(
                 academic_year_id=query.get("academic_year_id"),
                 semester_id=query.get("semester_id"),
                 department_id=query.get("department_id"),
             )
         except KpiPeriodError as exc:
             abort(422, message=str(exc))
+        cache_set(key, result)
+        return result
 
 
 @blp.route("/insights/at-risk")
@@ -154,8 +173,19 @@ class AtRiskStudentInsightsResource(MethodView):
     @blp.response(200, AtRiskInsightsResponseSchema)
     @role_required("ADMIN")
     def get(self, query):
+        key = make_key(
+            "analytics.at_risk",
+            query.get("academic_year_id"),
+            query.get("semester_id"),
+            query.get("department_id"),
+            query["page"],
+            query["per_page"],
+        )
+        cached = cache_get(key)
+        if cached is not None:
+            return cached
         try:
-            return get_at_risk_student_overview(
+            result = get_at_risk_student_overview(
                 academic_year_id=query.get("academic_year_id"),
                 semester_id=query.get("semester_id"),
                 department_id=query.get("department_id"),
@@ -164,6 +194,8 @@ class AtRiskStudentInsightsResource(MethodView):
             )
         except KpiPeriodError as exc:
             abort(422, message=str(exc))
+        cache_set(key, result)
+        return result
 
 
 @blp.route("/reports/academic.pdf")
@@ -189,6 +221,7 @@ class AcademicKpiPdfExportResource(MethodView):
     )
     @blp.arguments(AcademicKpiQuerySchema, location="query")
     @role_required("ADMIN")
+    @export_limit
     def get(self, query):
         return _academic_kpi_export(query, "pdf")
 
@@ -216,6 +249,7 @@ class AcademicKpiXlsxExportResource(MethodView):
     )
     @blp.arguments(AcademicKpiQuerySchema, location="query")
     @role_required("ADMIN")
+    @export_limit
     def get(self, query):
         return _academic_kpi_export(query, "xlsx")
 
@@ -240,6 +274,7 @@ class AtRiskPdfExportResource(MethodView):
     )
     @blp.arguments(AcademicKpiQuerySchema, location="query")
     @role_required("ADMIN")
+    @export_limit
     def get(self, query):
         return _at_risk_export(query, "pdf")
 
@@ -264,5 +299,6 @@ class AtRiskXlsxExportResource(MethodView):
     )
     @blp.arguments(AcademicKpiQuerySchema, location="query")
     @role_required("ADMIN")
+    @export_limit
     def get(self, query):
         return _at_risk_export(query, "xlsx")

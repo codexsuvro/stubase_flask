@@ -1,0 +1,126 @@
+# ============================================================================
+# StuBase — full production-ish stack via Docker Compose
+#
+#   docker compose up -d            # bring up postgres + redis + web + worker
+#   docker compose run --rm web python -m flask migrate upgrade   # apply schema
+#   docker compose run --rm web python -m flask seed                # seed data
+#
+# The web and worker services are stateless; only PostgreSQL (postgres) and
+# Redis (redis) hold state. File uploads go to Cloudflare R2 via the R2_*
+# environment variables, not to a local volume.
+#
+# Secrets: create a `.env` next to this file (see .env.example). Compose
+# injects the values into every service via ${VAR:-default} substitution.
+# ============================================================================
+
+services:
+  # --- PostgreSQL -----------------------------------------------------------
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-stubase}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-stubase}
+    # The app expects the connection string in SQLALCHEMY_DATABASE_URI; the
+    # defaults below match the values above so compose works out of the box.
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d ${POSTGRES_DB:-stubase}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # --- Redis (cache + Celery broker/backend + shared rate-limit store) ------
+  redis:
+    image: redis:7
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # --- Web (Gunicorn WSGI app) ---------------------------------------------
+  # The shared environment block (``&stubase_env``) is defined on the web
+  # service and merged into the worker service below via the YAML merge key,
+  # so the two Python services stay in lock-step with a single source of truth.
+  web:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment: &stubase_env
+      FLASK_DEBUG: "false"
+      PORT: "5000"
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
+      # Point at the in-stack Postgres.
+      SQLALCHEMY_DATABASE_URI: >-
+        postgresql+psycopg://${POSTGRES_USER:-stubase}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-stubase}
+      # Shared Redis instance.
+      REDIS_URL: redis://redis:6379/0
+      CACHE_TYPE: RedisCache
+      CACHE_REDIS_URL: redis://redis:6379/0
+      RATELIMIT_ENABLED: "true"
+      RATELIMIT_STORAGE_URI: redis://redis:6379/1
+      # Celery broker for background jobs.
+      CELERY_ENABLED: "true"
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      CELERY_TASK_QUEUE: stubase
+      # Observability.
+      LOG_FORMAT: json
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      METRICS_ENABLED: "true"
+      # Object storage / email (optional; only needed if those modules are in
+      # use in this deployment).
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ENDPOINT_URL: ${R2_ENDPOINT_URL:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET_NAME: ${R2_BUCKET_NAME:-}
+      MAIL_SERVER: ${MAIL_SERVER:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_USE_TLS: ${MAIL_USE_TLS:-true}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-StuBase}
+    ports:
+      - "${PORT:-5000}:5000"
+    restart: unless-stopped
+    # gunicorn runs from the Dockerfile CMD; this is just an explicit health
+    # probe against /health.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5000/health').status==200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # --- Celery worker (background email dispatch, etc.) ---------------------
+  worker:
+    build: .
+    command: >-
+      celery -A app.production.celery_app.celery worker
+      --loglevel=info --concurrency=2 --queues=stubase
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *stubase_env
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:

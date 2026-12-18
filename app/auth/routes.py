@@ -29,6 +29,7 @@ from app.models.token_blocklist import TokenBlocklist
 from app.utils.security import hash_password, check_password
 from sqlalchemy.exc import IntegrityError
 from app.auth.permissions import role_required
+from app.production.rate_limit import login_limit
 
 
 blp = Blueprint(
@@ -55,6 +56,7 @@ class LoginResource(MethodView):
         schema=ErrorResponseSchema,
         description="Credentials are invalid or the account cannot log in.",
     )
+    @login_limit
     def post(self, login_data):
         """Authenticate a user and return JWT tokens."""
         try:
