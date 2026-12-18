@@ -13,7 +13,8 @@ FROM python:3.11-slim
 # Don't let Python buffer logs (better docker logs / file capture).
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    FLASK_APP=wsgi
 
 WORKDIR /app
 
