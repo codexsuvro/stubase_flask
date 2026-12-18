@@ -56,8 +56,8 @@ def _resolve_scope(academic_year_id, semester_id):
                 Semester.end_date,
                 Semester.status.label("semester_status"),
                 AcademicYear.name,
-                AcademicYear.start_date,
-                AcademicYear.end_date,
+                AcademicYear.start_date.label("academic_year_start_date"),
+                AcademicYear.end_date.label("academic_year_end_date"),
                 AcademicYear.status.label("academic_year_status"),
             )
             .join(AcademicYear, AcademicYear.id == Semester.academic_year_id)
@@ -68,8 +68,8 @@ def _resolve_scope(academic_year_id, semester_id):
         academic_year = SimpleNamespace(
             id=semester_row.academic_year_id,
             name=semester_row.name,
-            start_date=semester_row.start_date,
-            end_date=semester_row.end_date,
+            start_date=semester_row.academic_year_start_date,
+            end_date=semester_row.academic_year_end_date,
             status=semester_row.academic_year_status,
         )
         semester = SimpleNamespace(
