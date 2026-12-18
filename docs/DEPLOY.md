@@ -65,7 +65,7 @@ docker compose up -d --build
 docker compose run --rm web flask db upgrade
 
 # 3. (Optional) seed baseline data
-docker compose run --rm web flask db seed
+docker compose run --rm web flask seed
 
 # 4. Smoke-test
 curl http://localhost:5000/health    # -> {"status":"ok"}

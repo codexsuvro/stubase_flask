@@ -3,7 +3,7 @@
 #
 #   docker compose up -d --build    # build + bring up postgres + redis + web + worker
 #   docker compose run --rm web flask db upgrade    # apply schema
-#   docker compose run --rm web flask db seed       # seed data (optional)
+#   docker compose run --rm web flask seed         # seed data (optional)
 #
 # The web and worker services are stateless; only PostgreSQL (postgres) and
 # Redis (redis) hold state. File uploads go to Cloudflare R2 via the R2_*
