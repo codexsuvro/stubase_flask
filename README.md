@@ -938,10 +938,10 @@ StuBase is actively under development. The following table reflects the current 
 | Analytics data-readiness report | Implemented; read-only calendar findings and aggregate source coverage |
 | At-risk insights | Implemented; requires reliable attendance and assessment coverage |
 | Dropout-risk ML prediction | Deferred until verified, multi-term student outcomes support validation |
-| `/health` and `/ready` probes | Implemented; readiness checks PostgreSQL connectivity |
-| Docker, background jobs, and remaining production infrastructure | Pending |
+| `/health` and `/ready` probes | Implemented; readiness checks PostgreSQL, migrations, and Redis |
+| Docker, background jobs, and remaining production infrastructure | Implemented; Docker Compose, Redis/Celery, caching, rate limiting, structured logging/request IDs, Sentry, and Prometheus. See `docs/DEPLOY.md` |
 | Automated pytest suite and reusable fixtures | Deferred until feature development is complete |
-| CI/CD, observability, load testing, and deployment | Pending |
+| CI/CD, load testing, and live deployment | Pending; observability (logging, request IDs, metrics, Sentry, `/ready`) is implemented |
 
 *Implementation status reflects ongoing development and does not indicate complete production readiness.*
 
@@ -991,6 +991,8 @@ Remaining work is planned in these phases:
    limiting, structured logging/request IDs, Sentry, and Prometheus. Reuse the
    existing Cloudflare R2 integration for file storage. Liveness and database
    readiness probes are implemented.
+   (Completed — the full stack is in `docker-compose.yml`, `Dockerfile`, and
+   `wsgi.py`; day-to-day commands are in `docs/DEPLOY.md`.)
 4. **Quality and delivery:** Defer persistent pytest files and reusable fixtures
    until feature development is complete; use manual API validation in the
    meantime. Then build regression coverage, improve coverage, add
